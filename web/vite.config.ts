@@ -12,11 +12,13 @@ export default defineConfig(({ mode }) => ({
         headers: { "x-music": loadEnv(mode, ".", "").TOKEN },
         configure(proxy) {
           proxy.on("proxyReq", (req, incoming) => {
+            // The dev directory links to localhost, so accept it as well as 127.0.0.1.
+            const host = incoming.headers.host;
             if (
-              incoming.headers.host !== "127.0.0.1:3027" ||
+              (host !== "127.0.0.1:3027" && host !== "localhost:3027") ||
               (incoming.headers["sec-fetch-site"] &&
                 incoming.headers["sec-fetch-site"] !== "same-origin") ||
-              (incoming.method === "POST" && incoming.headers.origin !== "http://127.0.0.1:3027")
+              (incoming.method === "POST" && incoming.headers.origin !== `http://${host}`)
             )
               req.removeHeader("x-music");
           });

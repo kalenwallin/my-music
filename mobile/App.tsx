@@ -28,12 +28,12 @@ export default function App() {
   }, [ready]);
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#171719", justifyContent: "center" }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#0d0b0e", justifyContent: "center" }}>
         {ready ? (
           <WebView<{}>
             ref={ref}
             source={{ uri }}
-            style={{ backgroundColor: "#171719" }}
+            style={{ backgroundColor: "#0d0b0e" }}
             onShouldStartLoadWithRequest={(r) => r.url.startsWith(uri)}
             onError={() => setTimeout(() => ref.current?.reload(), 1000)}
             onMessage={() => BackHandler.exitApp()}

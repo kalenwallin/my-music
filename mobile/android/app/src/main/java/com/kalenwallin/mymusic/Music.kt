@@ -248,7 +248,16 @@ class Music:Service(){
          }
          "list"->{if(c.has("old"))lists.remove(c.getString("old"));if(c.has("ids"))lists.put(n,c.getJSONArray("ids"))else lists.remove(n)}
          "tags"->db.getJSONObject("tags").put(n,c.getJSONObject("value"))
-         "settings"->{db.put("settings",c.getJSONObject("value"));if(playing)load()}
+         "settings"->{
+           val updated=c.getJSONObject("value")
+           // Repeat and crossfade are read at the transition. Keep the current
+           // decoder and the Mac playback serial intact for live policy changes.
+           val audioChanged=settings.optDouble("speed",1.0)!=updated.optDouble("speed",1.0) ||
+             settings.optDouble("pitch",1.0)!=updated.optDouble("pitch",1.0) ||
+             settings.optBoolean("normalize")!=updated.optBoolean("normalize")
+           db.put("settings",updated)
+           if(playing && audioChanged)load()
+         }
          "delete"->{qs.remove(n);if(name==n){db.remove("active");playing=false;pos=0;load()}}
          "queue"->{
            if(!qs.has(n)&&qs.length()>=20)return """{"limit":true}"""
@@ -333,9 +342,20 @@ class Music:Service(){
        }
        initLibrary()
        val key=path.substringAfter("/")
-       if(path.startsWith("art/")||path.startsWith("audio/")){
+       val fullCover=path.startsWith("cover/")
+       if(fullCover||path.startsWith("art/")||path.startsWith("audio/")){
          val file=files[key]?:return fail(Response.Status.NOT_FOUND)
-         if(path.startsWith("art/")){
+         if(fullCover||path.startsWith("art/")){
+           if(fullCover){
+             val picture=runCatching{
+               val reader=MediaMetadataRetriever()
+               try{reader.setDataSource(file.path);reader.embeddedPicture}finally{reader.release()}
+             }.getOrNull()
+             if(picture!=null && picture.size>4){
+               val type=when(picture[0].toInt() and 255){137->"image/png";255->"image/jpeg";82->"image/webp";else->null}
+               if(type!=null)return newFixedLengthResponse(Response.Status.OK,type,picture.inputStream(),picture.size.toLong()).apply{addHeader("Cache-Control","private, max-age=86400")}
+             }
+           }
            val data=runCatching{
              val bitmap=contentResolver.loadThumbnail(ContentUris.withAppendedId(library,key.toLong()),android.util.Size(600,600),null)
              ByteArrayOutputStream().apply{bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,this)}.toByteArray()

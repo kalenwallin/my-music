@@ -533,3 +533,201 @@ output {
     gap: 6px;
   }
 }
+
+/* Android player. Keep the icon paths at their native aspect ratio. */
+.phone svg.glyph {
+  fill: currentColor;
+  stroke: none;
+  width: 24px;
+  height: 24px;
+}
+.phone nav {
+  height: 57px;
+  padding-top: 1px;
+  flex: none;
+  border-bottom: 2px solid #ffffff30;
+}
+.phone nav button {
+  color: color-mix(in srgb, var(--fg) 40%, transparent);
+  min-height: 0;
+}
+.phone nav button:nth-last-child(-n + 2) {
+  flex: 1.066;
+  color: var(--muted);
+}
+.phone nav .active {
+  color: var(--fg);
+  border: 0;
+  box-shadow: 0 2px var(--fg);
+}
+.phone:has(.player):not(.Light):not(.Black) {
+  background: #0d0b0e;
+  --fg: #fff;
+  --muted: #bab8bb;
+}
+.phone .player {
+  position: relative;
+  isolation: isolate;
+  color: var(--fg);
+}
+.phone .player::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--artwork);
+  background-repeat: no-repeat;
+  background-position: center 38%;
+  background-size: 140% auto;
+  filter: blur(22vw);
+  opacity: 0.48;
+}
+.phone:not(.Light):not(.Black) .player {
+  background: linear-gradient(#0d0b0d, #171619 36%, #16141a 57%, #0b080e 98%);
+}
+.phone .player .art {
+  border-radius: 0;
+  box-shadow: none;
+}
+.phone .details b {
+  font: 700 18px/24px sans-serif;
+  margin: 0;
+}
+.phone .details button {
+  font: 400 14px/24px sans-serif;
+  padding: 0;
+  color: var(--muted);
+}
+.phone .details button:last-child {
+  line-height: 21px;
+  min-height: 21px;
+  letter-spacing: -0.1px;
+}
+.phone .actions .lucide-heart {
+  width: 22px;
+  height: 22px;
+}
+.phone .actions {
+  color: var(--muted);
+}
+.phone .actions button {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.phone .actions button.on {
+  color: var(--accent);
+}
+.phone .actions button.on .lucide-heart {
+  fill: currentColor;
+}
+.phone .controls {
+  color: var(--fg);
+}
+.phone .controls > button:nth-child(even) {
+  color: var(--muted);
+}
+.phone .controls > button:nth-child(odd) svg {
+  width: 31.5px;
+  height: 31.5px;
+}
+.phone .primary svg.glyph {
+  width: 48px;
+  height: 48px;
+}
+.phone .actions:last-child > button svg {
+  width: 20px;
+  height: 20px;
+}
+.phone .progress {
+  gap: 0;
+  margin: 0;
+  color: var(--fg);
+  font-size: 13px;
+}
+.phone .progress span {
+  width: 13%;
+  text-align: center;
+}
+.phone .progress input {
+  appearance: none;
+  background: transparent;
+  height: 42px;
+  padding: 0;
+  margin: 0 1.5%;
+  min-width: 0;
+  touch-action: none;
+}
+.phone .progress input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, currentColor var(--position), #8885 var(--position));
+}
+.phone .progress input::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  background: currentColor;
+  border-radius: 50%;
+}
+@media (orientation: portrait) {
+  .phone .player {
+    padding: 0 0 8px;
+    max-width: none;
+  }
+  .phone .cover {
+    width: min(88vw, calc(100dvh - 306px));
+    margin: auto;
+  }
+  .phone .details {
+    padding: 7px 0 0;
+    height: 76px;
+    flex: none;
+  }
+  .phone .details b {
+    line-height: 26px;
+    letter-spacing: -0.09px;
+  }
+  .phone .actions:not(:last-child) {
+    height: 48px;
+    display: grid;
+    grid-template-columns: repeat(4, 11.79%) 1fr 7% 1px 7% 12.2%;
+    padding-left: 1%;
+    padding-right: 0.6%;
+    width: 100%;
+    justify-content: normal;
+  }
+  .phone .actions:not(:last-child) > button:nth-child(5) {
+    grid-column: 6;
+  }
+  .phone .divider {
+    height: 21px;
+    background: currentColor;
+    opacity: 0.25;
+  }
+  .phone .progress {
+    height: 48px;
+    padding-inline: 0;
+  }
+  .phone .actions:last-child {
+    height: 80px;
+    display: grid;
+    grid-template-columns: 14% 72% 14%;
+    gap: 0;
+  }
+  .phone .controls {
+    height: 100%;
+    width: 100%;
+    max-width: none;
+    display: grid;
+    grid-template-columns: 16.67% 23.33% 20% 23.33% 16.67%;
+  }
+  .phone .controls .primary,
+  .phone .primary button {
+    height: 100%;
+    width: 100%;
+  }
+}

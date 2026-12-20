@@ -1,3 +1,4 @@
+import { controls as glyph, phoneTabs } from "./PlayerIcons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ListMusic,
@@ -90,7 +91,7 @@ function random(a: string[]) {
   }
   return a;
 }
-function Art({ id }: { id?: string }) {
+function Art({ id, large = false }: { id?: string; large?: boolean }) {
   return (
     <span className="art">
       <Music2 />
@@ -98,7 +99,7 @@ function Art({ id }: { id?: string }) {
         <img
           key={id}
           loading="lazy"
-          src={"api/art/" + id}
+          src={(large ? "api/cover/" : "api/art/") + id}
           onError={(e) => (e.currentTarget.style.display = "none")}
         />
       )}
@@ -422,24 +423,34 @@ export default function Player({ phone = false }) {
   );
   const transport = (
     <div className="controls">
-      {btn(SkipBack, "Previous", () => send("prev"))}
-      {btn(Rewind, "Back 10 seconds", () => send("seek", { pos: s.pos - 10000 }))}
+      {btn(phone ? glyph.Previous : SkipBack, "Previous", () => send("prev"))}
+      {btn(phone ? glyph.Back : Rewind, "Back 10 seconds", () =>
+        send("seek", { pos: s.pos - 10000 }),
+      )}
       <div className="primary">
-        {btn(s.playing ? Pause : Play, s.playing ? "Pause" : "Play", () =>
-          now ? send("play") : go(6, smart[0]),
+        {btn(
+          phone ? (s.playing ? glyph.Pause : glyph.Play) : s.playing ? Pause : Play,
+          s.playing ? "Pause" : "Play",
+          () => (now ? send("play") : go(6, smart[0])),
         )}
       </div>
-      {btn(FastForward, "Forward 10 seconds", () =>
+      {btn(phone ? glyph.Forward : FastForward, "Forward 10 seconds", () =>
         send("seek", { pos: Math.min(s.pos + 10000, +now?.duration! || s.pos + 10000) }),
       )}
-      {btn(SkipForward, "Next", () => send("next"))}
+      {btn(phone ? glyph.Next : SkipForward, "Next", () => send("next"))}
     </div>
   );
+  const clock = (ms: number) => (phone ? time(ms).replace(/^0/, "") : time(ms));
   const progress = (
     <div className="progress">
-      {time(seek ?? s.pos)}
+      <span>{clock(seek ?? s.pos)}</span>
       <input
         aria-label="Position"
+        style={
+          {
+            "--position": Math.min(100, ((seek ?? s.pos) * 100) / (+now?.duration! || 1)) + "%",
+          } as React.CSSProperties
+        }
         type="range"
         min={0}
         max={now?.duration || 1}
@@ -454,13 +465,18 @@ export default function Player({ phone = false }) {
           setSeek(undefined);
         }}
       />
-      {time(+now?.duration!)}
+      <span>{clock(+now?.duration!)}</span>
     </div>
   );
 
   const player = (
     <section
       className="player"
+      style={
+        phone && s.id
+          ? ({ "--artwork": `url("api/art/${s.id}")` } as React.CSSProperties)
+          : undefined
+      }
       onTouchStart={(e) => (swipe.current = e.touches[0].clientY)}
       onTouchEnd={(e) => {
         const d = swipe.current - e.changedTouches[0].clientY;
@@ -468,7 +484,7 @@ export default function Player({ phone = false }) {
       }}
     >
       <div className="cover" onClick={() => now && menu(s.id)}>
-        <Art id={s.id} />
+        <Art id={s.id} large={phone} />
       </div>
       <div className="details">
         <b>{now?.title || "Choose a song"}</b>
@@ -480,17 +496,29 @@ export default function Player({ phone = false }) {
       {now && (
         <div className="actions">
           {btn(Heart, "Favorite", () => add("Favorites", s.id), fav.includes(s.id))}
-          {btn(Info, "Song info", () => menu(s.id, "Song info"))}
-          {btn(ListPlus, "Add to playlists", () => menu(s.id, "Playlists"))}
-          {btn(Ellipsis, "Song options", () => menu(s.id))}
-          {device}
+          {btn(phone ? glyph.Info : Info, "Song info", () => menu(s.id, "Song info"))}
+          {btn(phone ? glyph.Add : ListPlus, "Add to playlists", () => menu(s.id, "Playlists"))}
+          {btn(phone ? glyph.Options : Ellipsis, "Song options", () => menu(s.id))}
+          {phone ? (
+            <>
+              {btn(
+                glyph.RepeatOne,
+                "Repeat song",
+                () => cfg("repeat", prefs.repeat === "One" ? "Off" : "One"),
+                prefs.repeat === "One",
+              )}
+              <i className="divider" />
+            </>
+          ) : (
+            device
+          )}
           {btn(
-            prefs.repeat === "One" ? Repeat1 : Repeat,
+            phone ? glyph.RepeatAll : prefs.repeat === "One" ? Repeat1 : Repeat,
             "Repeat " + (prefs.repeat || "Off"),
             () => M("Repeat"),
-            !!prefs.repeat && prefs.repeat !== "Off",
+            !!prefs.repeat && prefs.repeat !== "Off" && (!phone || prefs.repeat !== "One"),
           )}
-          {btn(Shuffle, "Shuffle queue", () =>
+          {btn(phone ? glyph.Order : Shuffle, "Shuffle queue", () =>
             send("queue", {
               name: s.active,
               ids: [s.id, ...random(queue.ids.filter((i: string) => i !== s.id))],
@@ -502,9 +530,9 @@ export default function Player({ phone = false }) {
       )}
       {progress}
       <div className="actions">
-        {btn(Volume2, "Volume", () => M("Volume"))}
+        {btn(phone ? glyph.Volume : Volume2, "Volume", () => M("Volume"))}
         {transport}
-        {btn(AudioLines, "Speed and pitch", () => M("Speed and pitch"))}
+        {btn(phone ? glyph.Levels : AudioLines, "Speed and pitch", () => M("Speed and pitch"))}
       </div>
     </section>
   );
@@ -529,7 +557,7 @@ export default function Player({ phone = false }) {
           <AudioLines />
           MyMusic
         </h2>
-        {icons.map((Icon, i) => (
+        {(phone ? phoneTabs : icons).map((Icon, i) => (
           <button
             key={i}
             title={tabs[i]}
@@ -1064,6 +1092,13 @@ export default function Player({ phone = false }) {
             )}
             {modal === "Song" && t && (
               <>
+                {phone &&
+                  line(
+                    s.mac ? Monitor : Smartphone,
+                    "Playback device",
+                    () => M("Playback device"),
+                    s.mac ? "Mac" : "Phone",
+                  )}
                 {line(Heart, fav.includes(selected) ? "Remove favorite" : "Favorite", () => {
                   add("Favorites", selected);
                   M("");

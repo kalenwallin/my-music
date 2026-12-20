@@ -20,6 +20,7 @@ class Music:Service(){
  val library=MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
  val card by lazy{NowPlaying(this)}
  val info=ConcurrentHashMap<String,JSONObject>()
+ @Volatile var libraryRevision=0L
  var tracks="[]"
  lateinit var db:JSONObject
  lateinit var disk:AtomicFile
@@ -137,7 +138,9 @@ class Music:Service(){
    }
  }
  fun release(){if(!blending){tail?.release();tail=null};mp?.release();mp=null;prepared=false}
+ val preview=CutterPreview(this)
  fun load(){
+   preview.stop()
    release();serial++;error=""
    report()
    if(mac||!playing||id.isEmpty()){audio.abandonAudioFocus(focus);return}
@@ -201,6 +204,7 @@ class Music:Service(){
        if(c.has("error")){playing=false;error=c.getString("error");report()}
      }
      "play"->toggle(!playing)
+     "pause"->{preview.stop();if(playing)toggle(false)}
      "next"->step(1)
      "prev"->step(-1)
      "seek"->{pos=c.getInt("pos").coerceAtLeast(0);queue?.put("pos",pos);if(prepared)mp!!.seekTo(pos);serial++;save()}
@@ -273,7 +277,7 @@ class Music:Service(){
        version++;save();card.update()
      }
    }
-   return JSONObject().put("id",id).put("index",index).put("active",name).put("playing",playing).put("pos",pos).put("mac",mac).put("serial",serial).put("version",version).put("error",error).put("volume",audio.getStreamVolume(3)).put("max",audio.getStreamMaxVolume(3)).toString()
+   return JSONObject().put("libraryRevision",libraryRevision).put("id",id).put("index",index).put("active",name).put("playing",playing).put("pos",pos).put("mac",mac).put("serial",serial).put("version",version).put("error",error).put("volume",audio.getStreamVolume(3)).put("max",audio.getStreamMaxVolume(3)).toString()
  }
  fun isFavorite():Boolean{
    val list=db.getJSONObject("lists").optJSONArray("Favorites")?:return false
@@ -304,7 +308,7 @@ class Music:Service(){
    return START_NOT_STICKY
  }
  override fun onBind(i:Intent?)=null
- val noisy=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){if(playing&&!mac)toggle(false)}}
+ val noisy=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){preview.stop();if(playing&&!mac)toggle(false)}}
  override fun onCreate(){
    super.onCreate()
    getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("music","MyMusic",2))
@@ -322,7 +326,7 @@ class Music:Service(){
    main.post(monitor)
    server=Server();server.start(20000,false)
  }
- override fun onDestroy(){card.close();main.removeCallbacks(monitor);server.stop();unregisterReceiver(noisy);session.release();release();audio.abandonAudioFocus(focus);super.onDestroy()}
+ override fun onDestroy(){preview.stop();card.close();main.removeCallbacks(monitor);server.stop();unregisterReceiver(noisy);session.release();release();audio.abandonAudioFocus(focus);super.onDestroy()}
  @Synchronized fun initLibrary(){
    if(!::db.isInitialized){scan();importData();main.post{report()}}
  }
@@ -374,9 +378,23 @@ class Music:Service(){
            if(range!=null)addHeader("Content-Range","bytes $start-$last/$total")
          }
        }
+       if(path.startsWith("replace/")){
+         if(s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)
+         val result=runCatching { Replacement.save(this@Music,key,s.headers,s.inputStream,local) }
+         val json=JSONObject().put("saved",result.isSuccess)
+         result.exceptionOrNull()?.let{json.put("error",if(it is IllegalStateException)it.message else "Could not replace the song. Check Android write access and free space.")}
+         return newFixedLengthResponse(Response.Status.OK,"application/json",json.toString())
+       }
        val body=HashMap<String,String>()
        if(s.method==Method.POST)s.parseBody(body)
        val result=when(path){
+         "preview"->{
+           require(s.method==Method.POST)
+           val cmd=JSONObject(body.getValue("postData"))
+           val pcm=if(cmd.has("pcm"))android.util.Base64.decode(cmd.getString("pcm"),android.util.Base64.NO_WRAP) else null
+           val task=FutureTask<String>{preview.request(cmd,pcm)}
+           main.post(task);task.get()
+         }
          "tracks"->tracks
          "scan"->{scan();tracks}
          else->{

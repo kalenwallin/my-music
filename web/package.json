@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "cd cutter && bun bundle.mjs --web",
+    "prebuild": "cd cutter && bun bundle.mjs --web",
     "dev": "vite --port 3027 --strictPort",
     "build": "vite build",
     "check": "tsc --noEmit",

@@ -12,6 +12,14 @@ Saving tags updates both clients. Save copy with tags writes a separate file in 
 
 Daily snapshots live under the app's external files directory and expire after 14 snapshots. Uninstalling removes app data. Export a backup from Settings before uninstalling. Restore assumes the same MediaStore IDs. M3U exports use phone-relative paths.
 
+## Audio cutter
+
+Choose **⋯ → Audio cutter** on a song. MyMusic pauses playback and opens the waveform. Web previews follow the selected output. With Android selected, the Mac streams the edited preview to the updated phone app. Closing the cutter leaves the original paused. Trim, split, remove sections, preview the kept blocks, adjust fades and undo or redo edits. Each time you open the cutter, it loads the selected song from the library. Closing the cutter discards unsaved edits.
+
+**Save as new** uses Android’s file picker or saves to the Mac. To overwrite a library song in place, match its original format, choose **Replace original** and confirm. Approve Android write access if prompted, using the MyMusic edit notification if the app is in the background. The original is checked against the opened file before writing, and the write is verified. Artwork and some tags may be lost. **Phone** in the web editor also supports the original ADB workflow with an authorized device. Regular library editing uses MyMusic’s existing connection.
+
+Install FFmpeg on the Mac for web export and patchelf for the Android build. The editor lives in web/cutter. Restart npm run dev after editing its source. Run `node --test web/cutter/test/*.test.mjs` for the editing and FFmpeg tests.
+
 ## Build
 
 Use Node 24, npm, Bun, JDK 17, Android SDK 37 and the checked-in native Android project. For Mac streaming, create a local `web/.env.local` with both Tailscale IPv4 addresses before building. Replace the placeholders with the addresses shown in Tailscale.
@@ -41,4 +49,4 @@ tools/import.py accepts a directory of Musicolet M3U exports, the all-time songs
 
 ## Limits
 
-This is an independent implementation. It lacks Musicolet's custom decoder and bit-perfect USB routing, automatic ReplayGain calculation, full tag and artwork editing in place, broad format cutting, folder renaming, all per-device audio options, full theme and notification customization and historical period breakdowns. Browser playback depends on supported codecs. The Android service uses system codecs.
+This is an independent implementation. It lacks Musicolet's custom decoder and bit-perfect USB routing, automatic ReplayGain calculation, full tag and artwork editing in place, folder renaming, all per-device audio options, full theme and notification customization and historical period breakdowns. Browser playback depends on supported codecs. The Android service uses system codecs.

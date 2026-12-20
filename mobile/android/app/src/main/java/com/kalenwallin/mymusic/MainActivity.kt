@@ -19,8 +19,15 @@ class MainActivity : ReactActivity() {
     super.onCreate(null)
   }
 
+  companion object { @Volatile var visible = false }
+  override fun onPause() {
+    visible = false
+    super.onPause()
+  }
+
   override fun onResume() {
     super.onResume()
+    visible = true
     startForegroundService(android.content.Intent(this, Music::class.java))
   }
 

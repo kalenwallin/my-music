@@ -108,6 +108,20 @@ function Art({ id, large = false }: { id?: string; large?: boolean }) {
   );
 }
 export default function Player({ phone = false }) {
+  const [cutter, setCutter] = useState("");
+  const editor = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    function close(event: MessageEvent) {
+      if (
+        event.origin === location.origin &&
+        event.source === editor.current?.contentWindow &&
+        event.data === "close-cutter"
+      )
+        setCutter("");
+    }
+    window.addEventListener("message", close);
+    return () => window.removeEventListener("message", close);
+  }, []);
   const importInput = useRef<HTMLInputElement>(null);
   const drag = useRef("");
   const [tree, Y] = useState(""),
@@ -176,9 +190,20 @@ export default function Player({ phone = false }) {
         D(await api("db"));
         rev.current = x.version;
       }
+      if (
+        last.current.libraryRevision !== undefined &&
+        x.libraryRevision !== last.current.libraryRevision
+      ) {
+        setTracks(await api("tracks"));
+        if (audio.current && !x.playing) {
+          audio.current.removeAttribute("src");
+          loaded.current = -1;
+        }
+      }
       S(x);
       last.current = x;
       O(false);
+      return x;
     } catch {
       O(true);
     }
@@ -545,6 +570,22 @@ export default function Player({ phone = false }) {
       className={(phone ? "phone " : "") + (prefs.theme || "")}
       style={{ "--accent": prefs.accent || "#65ffac" } as any}
     >
+      {cutter && (
+        <iframe
+          ref={editor}
+          title="Audio cutter"
+          src={cutter}
+          style={{
+            position: "fixed",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            border: 0,
+            background: "#101312",
+            zIndex: 10000,
+          }}
+        />
+      )}
       {!phone && (
         <audio
           ref={audio}
@@ -855,9 +896,7 @@ export default function Player({ phone = false }) {
                           data.tracks.some((r: Track) => map.get(r.id)?.path !== r.path)
                         )
                           return notice("Backup belongs to another library");
-                        if (
-                          confirm("Replace playlists, tags, counts and queues with this backup?")
-                        )
+                        if (confirm("Replace playlists, tags, counts and queues with this backup?"))
                           await send("restore", { value: backup });
                       } else {
                         const paths = new Map(all.map((t) => [t.path, t.id]));
@@ -1148,6 +1187,26 @@ export default function Player({ phone = false }) {
                   </>
                 )}
                 {line(Tag, "Edit tags", () => M("Edit tags"))}
+                {line(AudioLines, "Audio cutter", async () => {
+                  const state = await send("pause");
+                  if (!state || state.playing) {
+                    notice(
+                      "Could not pause playback. Check the phone connection and MyMusic update.",
+                    );
+                    return;
+                  }
+                  audio.current?.pause();
+                  M("");
+                  if (phone) (window as any).ReactNativeWebView.postMessage("cut:" + selected);
+                  else
+                    setCutter(
+                      "/cutter.html?" +
+                        new URLSearchParams({
+                          id: selected,
+                          name: t.path.split("/").pop() || t.title,
+                        }),
+                    );
+                })}
                 {line(Download, "Save copy with tags", () => {
                   send("copy", {
                     name: selected,

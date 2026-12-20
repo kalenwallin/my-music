@@ -2,9 +2,11 @@ import React, { useEffect, useState, useRef } from "react";
 import { PermissionsAndroid as P, Platform, BackHandler, Button } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
+import Cutter from "./Cutter";
 import token from "./secret";
 const uri = "http://127.0.0.1:18745/" + token + "/";
 export default function App() {
+  const [songId, cut] = useState("");
   const [ready, set] = useState(false),
     ref = useRef<WebView<{}>>(null);
   async function start() {
@@ -20,6 +22,8 @@ export default function App() {
   }
   useEffect(() => {
     start();
+  }, []);
+  useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       ref.current?.injectJavaScript("window.backMusic?.();true");
       return ready;
@@ -36,11 +40,15 @@ export default function App() {
             style={{ backgroundColor: "#0d0b0e" }}
             onShouldStartLoadWithRequest={(r) => r.url.startsWith(uri)}
             onError={() => setTimeout(() => ref.current?.reload(), 1000)}
-            onMessage={() => BackHandler.exitApp()}
+            onMessage={({ nativeEvent: { data } }) => {
+              if (data === "exit") BackHandler.exitApp();
+              else if (/^cut:[0-9]+$/.test(data)) cut(data.slice(4));
+            }}
           />
         ) : (
           <Button title="Allow access to music" onPress={start} />
         )}
+        {songId ? <Cutter songId={songId} close={() => cut("")} /> : null}
       </SafeAreaView>
     </SafeAreaProvider>
   );

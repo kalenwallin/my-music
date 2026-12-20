@@ -11,3 +11,7 @@ dist
 mobile/android/app/src/main/assets/player.js
 mobile/android/app/src/main/assets/player.css
 *.keystore
+mobile/*.generated.js
+mobile/modules/*/android/build/
+mobile/android/.kotlin/
+web/public/cutter.html

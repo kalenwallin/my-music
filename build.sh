@@ -12,6 +12,7 @@ if [ ! -f mobile/android/app/debug.keystore ]; then
 fi
 printf %s "$(cut -d\' -f2 mobile/secret.ts)" >$a/localKey.key
 printf %s "$(sed -n 's/^TOKEN=//p' web/.env.local)" >$a/remoteKey.key
+(cd web/cutter && bun bundle.mjs)
 bun build web/src/phone.tsx --outfile=$a/player.js --minify --target=browser --define process.env.NODE_ENV='"production"'
 cp web/src/styles.css $a/player.css
 cd mobile/android

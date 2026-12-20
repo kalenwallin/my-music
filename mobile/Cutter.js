@@ -1,4 +1,4 @@
-import { Modal } from "react-native";
+import { Modal, ToastAndroid } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import React, { useRef } from "react";
 import { requireNativeModule } from "expo";
@@ -13,13 +13,25 @@ export default function Cutter({ songId, close }) {
   const web = useRef(null),
     file = useRef(null);
   async function message(event) {
-    const { op, id, ext, blocks, replace, offset } = JSON.parse(event.nativeEvent.data);
+    const {
+      op,
+      id,
+      ext,
+      blocks,
+      replace,
+      offset,
+      message: status,
+      replacedId,
+    } = JSON.parse(event.nativeEvent.data);
     const respond = (value, error) =>
       web.current?.injectJavaScript(
         "window.reply(" + JSON.stringify({ id, value, error }) + ");true;",
       );
     try {
-      if (op === "close") return close();
+      if (op === "close") {
+        if (status) ToastAndroid.show(status, ToastAndroid.SHORT);
+        return close(replacedId === songId ? songId : "");
+      }
       if (op === "pause") {
         const response = await fetch("http://127.0.0.1:18745/" + token + "/api/state", {
           method: "POST",

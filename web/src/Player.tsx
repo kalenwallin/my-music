@@ -1,3 +1,4 @@
+import { NowPlayingPane } from "./NowPlayingPane";
 import { controls as glyph, phoneTabs } from "./PlayerIcons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -115,9 +116,19 @@ export default function Player({ phone = false }) {
       if (
         event.origin === location.origin &&
         event.source === editor.current?.contentWindow &&
-        event.data === "close-cutter"
-      )
+        (event.data === "close-cutter" || event.data?.op === "close-cutter")
+      ) {
         setCutter("");
+        void returnFromCutter(event.data.replacedId);
+        if (typeof event.data.message === "string" && event.data.message)
+          notice(event.data.message);
+      }
+    }
+    if (phone) {
+      (window as any).returnFromCutter = returnFromCutter;
+      return () => {
+        delete (window as any).returnFromCutter;
+      };
     }
     window.addEventListener("message", close);
     return () => window.removeEventListener("message", close);
@@ -173,6 +184,21 @@ export default function Player({ phone = false }) {
   function notice(m: string) {
     N(m);
     setTimeout(() => N(""), 4000);
+  }
+  async function returnFromCutter(replacedId = "") {
+    // The queue or output may have changed on the other device during editing.
+    const current = await send();
+    if (!current) {
+      notice("Could not resume playback. Check the phone connection.");
+      return;
+    }
+    if (!current.id || current.playing) return;
+    if (current.id === replacedId) {
+      audio.current?.removeAttribute("src");
+      loaded.current = -1;
+      await send("seek", { pos: 0 });
+    }
+    await send("play", { ensurePlaying: true });
   }
   async function send(op = "", args: any = {}) {
     try {
@@ -998,7 +1024,12 @@ export default function Player({ phone = false }) {
           </div>
         )}
       </article>
-      {tab !== 1 && <aside className="right">{player}</aside>}
+      {tab !== 1 &&
+        (phone ? (
+          <aside className="right">{player}</aside>
+        ) : (
+          <NowPlayingPane>{player}</NowPlayingPane>
+        ))}
       {(offline || msg || s.error) && (
         <output>{offline ? "Disconnected · Open MyMusic on your phone" : msg || s.error}</output>
       )}

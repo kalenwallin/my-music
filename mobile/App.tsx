@@ -48,7 +48,17 @@ export default function App() {
         ) : (
           <Button title="Allow access to music" onPress={start} />
         )}
-        {songId ? <Cutter songId={songId} close={() => cut("")} /> : null}
+        {songId ? (
+          <Cutter
+            songId={songId}
+            close={(replacedId) => {
+              cut("");
+              ref.current?.injectJavaScript(
+                `window.returnFromCutter?.(${JSON.stringify(replacedId)});true;`,
+              );
+            }}
+          />
+        ) : null}
       </SafeAreaView>
     </SafeAreaProvider>
   );

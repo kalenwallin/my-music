@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
+  ArrowLeft,
   FolderOpen,
   Smartphone,
   Scissors,
@@ -494,6 +495,12 @@ export default function Editor({ mobile = false, song = {} }) {
       M("phone");
     });
   }
+  function returnToMusic(message = "", replacedId = "") {
+    stop();
+    if (mobile)
+      window.ReactNativeWebView.postMessage(JSON.stringify({ op: "close", message, replacedId }));
+    else window.parent.postMessage({ op: "close-cutter", message, replacedId }, location.origin);
+  }
   function save(replace) {
     run(
       replace && track.libraryId
@@ -501,27 +508,20 @@ export default function Editor({ mobile = false, song = {} }) {
         : "Rendering audio…",
       async () => {
         const message = await saveFile(mobile, track, blocks, ext, replace);
-        if (message) {
-          M("");
-          N(message);
-          if (replace) {
-            T(null);
-            B([]);
-          }
-        }
+        if (message) returnToMusic(message, replace ? track.libraryId : "");
       },
     );
   }
   const actions = (
     <div className="actions">
-      <button className={!track ? "green" : ""} onClick={() => open()}>
+      <button className="green" onClick={() => open()}>
         <FolderOpen />
-        {track ? "Open" : mobile ? "Open audio" : "Open Mac file"}
+        {mobile ? "Open audio" : "Open Mac file"}
       </button>
       {!mobile && (
         <button onClick={phone}>
           <Smartphone />
-          {track ? "Phone" : "Browse phone"}
+          Browse phone
         </button>
       )}
     </div>
@@ -533,16 +533,11 @@ export default function Editor({ mobile = false, song = {} }) {
           id="close-cutter"
           aria-label="Back to MyMusic"
           disabled={!!busy}
-          onClick={() => {
-            stop();
-            if (mobile) window.ReactNativeWebView.postMessage(JSON.stringify({ op: "close" }));
-            else window.parent.postMessage("close-cutter", location.origin);
-          }}
+          onClick={() => returnToMusic()}
         >
-          <X />
+          <ArrowLeft />
         </button>
         <strong>Audio cutter</strong>
-        {track && actions}
       </header>
       {notice && (
         <aside role="status">

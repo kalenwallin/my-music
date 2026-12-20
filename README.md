@@ -14,7 +14,7 @@ Daily snapshots live under the app's external files directory and expire after 1
 
 ## Audio cutter
 
-Choose **⋯ → Audio cutter** on a song. MyMusic pauses playback and opens the waveform. Web previews follow the selected output. With Android selected, the Mac streams the edited preview to the updated phone app. Closing the cutter leaves the original paused. Trim, split, remove sections, preview the kept blocks, adjust fades and undo or redo edits. Each time you open the cutter, it loads the selected song from the library. Closing the cutter discards unsaved edits.
+Choose **⋯ → Audio cutter** on a song. MyMusic pauses playback and opens the waveform. Web previews follow the selected output. With Android selected, the Mac streams the edited preview to the updated phone app. Returning from the cutter starts the current queue song on the selected output. Replacing that song starts the edited version from the beginning. Trim, split, remove sections, preview the kept blocks, adjust fades and undo or redo edits. Each time you open the cutter, it loads the selected song from the library. Closing the cutter discards unsaved edits.
 
 **Save as new** uses Android’s file picker or saves to the Mac. To overwrite a library song in place, match its original format, choose **Replace original** and confirm. Approve Android write access if prompted, using the MyMusic edit notification if the app is in the background. The original is checked against the opened file before writing, and the write is verified. Artwork and some tags may be lost. **Phone** in the web editor also supports the original ADB workflow with an authorized device. Regular library editing uses MyMusic’s existing connection.
 

@@ -608,9 +608,6 @@ aside button {
     gap: 5px;
     min-height: 38px;
   }
-  header:has(.actions) strong {
-    font-size: 14px;
-  }
   .title {
     margin: 16px 0;
   }
@@ -668,9 +665,6 @@ aside button {
   }
 }
 @media (max-width: 410px) {
-  header:has(.actions button + button) strong {
-    display: none;
-  }
   .row button {
     font-size: 13px;
     padding: 0 7px;

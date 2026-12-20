@@ -203,7 +203,7 @@ class Music:Service(){
        if(c.optBoolean("end"))step(1,true)
        if(c.has("error")){playing=false;error=c.getString("error");report()}
      }
-     "play"->toggle(!playing)
+     "play"->if(!playing || !c.optBoolean("ensurePlaying"))toggle(!playing)
      "pause"->{preview.stop();if(playing)toggle(false)}
      "next"->step(1)
      "prev"->step(-1)

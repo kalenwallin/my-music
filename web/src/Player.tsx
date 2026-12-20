@@ -958,7 +958,7 @@ export default function Player({ phone = false }) {
       {ask && (
         <div className="shade" style={{ zIndex: 10 }}>
           <form
-            className="dialog"
+            className="dialog ask"
             onSubmit={(e) => {
               e.preventDefault();
               finish(String(new FormData(e.currentTarget).get("answer")));

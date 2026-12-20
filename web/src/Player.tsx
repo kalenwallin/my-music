@@ -42,6 +42,7 @@ import {
   ListEnd,
   Radio,
   Download,
+  Upload,
   AudioLines,
 } from "lucide-react";
 type Track = Record<string, string>;
@@ -107,6 +108,7 @@ function Art({ id, large = false }: { id?: string; large?: boolean }) {
   );
 }
 export default function Player({ phone = false }) {
+  const importInput = useRef<HTMLInputElement>(null);
   const drag = useRef("");
   const [tree, Y] = useState(""),
     [hierarchy, J] = useState(false);
@@ -819,58 +821,64 @@ export default function Player({ phone = false }) {
                   },
                   prefs.split || ";",
                 )}
-                <label>
-                  Import M3U or restore a MyMusic backup
-                  <input
-                    type="file"
-                    accept=".m3u,.m3u8,.json"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      try {
-                        const text = await file.text();
-                        if (file.name.endsWith(".json")) {
-                          const data = JSON.parse(text);
-                          const backup = data.db || data;
-                          if (
-                            !backup.counts ||
-                            !backup.lists ||
-                            !backup.queues ||
-                            !backup.settings ||
-                            !backup.recent ||
-                            !backup.tags
-                          )
-                            throw Error();
-                          if (
-                            data.tracks &&
-                            data.tracks.some((r: Track) => map.get(r.id)?.path !== r.path)
-                          )
-                            return notice("Backup belongs to another library");
-                          if (
-                            confirm("Replace playlists, tags, counts and queues with this backup?")
-                          )
-                            await send("restore", { value: backup });
-                        } else {
-                          const paths = new Map(all.map((t) => [t.path, t.id]));
-                          const lines = text.split(/\r?\n/).filter((l) => l && !l.startsWith("#"));
-                          let matches = lines
-                            .map((l) => paths.get(l.replace(/^.*storage\/emulated\/0\//, "")))
-                            .filter(Boolean) as string[];
-                          if (!matches.length) return notice("No matching tracks");
-                          const n = (
-                            await prompt("Playlist name", file.name.replace(/\.m3u8?$/i, ""))
-                          )?.trim();
-                          if (n && !(n in lists) && !smart.includes(n)) {
-                            edit(n, matches);
-                            notice(matches.length + " of " + lines.length + " paths matched");
-                          }
+                {line(
+                  Upload,
+                  "Import playlist or restore backup",
+                  () => importInput.current?.click(),
+                  "M3U, M3U8 or MyMusic JSON",
+                )}
+                <input
+                  ref={importInput}
+                  hidden
+                  type="file"
+                  accept=".m3u,.m3u8,.json"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    e.currentTarget.value = "";
+                    try {
+                      const text = await file.text();
+                      if (file.name.endsWith(".json")) {
+                        const data = JSON.parse(text);
+                        const backup = data.db || data;
+                        if (
+                          !backup.counts ||
+                          !backup.lists ||
+                          !backup.queues ||
+                          !backup.settings ||
+                          !backup.recent ||
+                          !backup.tags
+                        )
+                          throw Error();
+                        if (
+                          data.tracks &&
+                          data.tracks.some((r: Track) => map.get(r.id)?.path !== r.path)
+                        )
+                          return notice("Backup belongs to another library");
+                        if (
+                          confirm("Replace playlists, tags, counts and queues with this backup?")
+                        )
+                          await send("restore", { value: backup });
+                      } else {
+                        const paths = new Map(all.map((t) => [t.path, t.id]));
+                        const lines = text.split(/\r?\n/).filter((l) => l && !l.startsWith("#"));
+                        let matches = lines
+                          .map((l) => paths.get(l.replace(/^.*storage\/emulated\/0\//, "")))
+                          .filter(Boolean) as string[];
+                        if (!matches.length) return notice("No matching tracks");
+                        const n = (
+                          await prompt("Playlist name", file.name.replace(/\.m3u8?$/i, ""))
+                        )?.trim();
+                        if (n && !(n in lists) && !smart.includes(n)) {
+                          edit(n, matches);
+                          notice(matches.length + " of " + lines.length + " paths matched");
                         }
-                      } catch {
-                        notice("Could not import this file");
                       }
-                    }}
-                  />
-                </label>
+                    } catch {
+                      notice("Could not import this file");
+                    }
+                  }}
+                />
                 {line(Download, "Download library backup", () =>
                   exportFile("MyMusic.json", JSON.stringify({ db, tracks })),
                 )}

@@ -117,7 +117,10 @@ nav button:last-child {
 article {
   display: flex;
   flex-direction: column;
+  /* In the stacked phone layout the article is a column flex item: without min-height: 0
+     it grows to its whole list, main clips it, and the list never gets to scroll. */
   min-width: 0;
+  min-height: 0;
   flex: 1;
 }
 header,
@@ -503,9 +506,14 @@ output {
   .mini {
     display: none;
   }
+  /* Now playing tab: the gradient spans the whole pane, the UI stays in its centered column. */
+  article:has(> .player) {
+    background: linear-gradient(170deg, #0002, #5b3f5126 52%, #0004);
+  }
   article > .player {
     max-width: 630px;
     margin: auto;
+    background: none;
   }
   article:has(> .player) + .right {
     display: none;

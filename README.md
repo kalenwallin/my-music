@@ -1,0 +1,44 @@
+# MyMusic
+
+MyMusic is an Expo Android music player with a TanStack Start web app. Stream your phone’s music to your Mac over Tailscale, switch playback devices and edit playlists and tags from either screen.
+
+Open MyMusic on your Android phone and keep Tailscale connected on both devices. On the Mac, double-click MyMusic.command or run `cd web && npm run dev`, then visit http://127.0.0.1:3027. Keep one Mac tab open for playback. Choose the phone or monitor icon to switch outputs. A browser may ask for a click to enable audio. Closing the phone service in Settings also stops streaming.
+
+## Library
+
+The Android MediaStore supplies audio and covers. Rescan after adding, moving or renaming files. The phone owns playlists, favorites, counts, tag overrides and 20 independent queues. The web app accesses these over Tailscale. Press the three dots beside a song for playlists, queue changes, tag editing and file actions. Drag tracks on the Mac or use Move to position. The play counter advances at natural completion. Time ranges start with MyMusic history.
+
+Saving tags updates both clients. Save copy with tags writes a separate file in Music/MyMusic. AAC clips use frame boundaries. ReplayGain attenuates tracks with negative track gain metadata. Android file moves and renames require a system prompt. Back up music before editing files.
+
+Daily snapshots live under the app's external files directory and expire after 14 snapshots. Uninstalling removes app data. Export a backup from Settings before uninstalling. Restore assumes the same MediaStore IDs. M3U exports use phone-relative paths.
+
+## Build
+
+Use Node 24, npm, Bun, JDK 17, Android SDK 37 and the checked-in native Android project. For Mac streaming, create a local `web/.env.local` with both Tailscale IPv4 addresses before building. Replace the placeholders with the addresses shown in Tailscale.
+
+```dotenv
+PHONE_IP=<phone IPv4>
+MAC_IP=<Mac IPv4>
+```
+
+The build adds a pairing token. Leave the addresses unset for phone-only use.
+
+```sh
+(cd mobile && npm ci)
+(cd web && npm ci)
+./build.sh
+(cd mobile && npx tsc --noEmit)
+(cd web && npm run check && npm run build)
+```
+
+The ARM64 APK is mobile/android/app/build/outputs/apk/release/app-release.apk. The release variant uses the Expo template debug signing key for personal testing. Keep that local keystore for updates. The web build checks TanStack Start compilation. The paired local proxy is provided by the Vite development server. The Android UI is bundled locally from the shared React player in an Expo WebView. Kotlin handles MediaPlayer, audio focus, notifications, persistence and the HTTP service.
+
+The personal build includes pairing tokens. Keep it private. Update web/.env.local if addressing changes. To rotate tokens remove the TOKEN line in web/.env.local and delete mobile/secret.ts, rebuild, install the update and restart the local web server. Do not expose the server to the public internet.
+
+## Original import
+
+tools/import.py accepts a directory of Musicolet M3U exports, the all-time songs CSV and an output JSON path. The one-time import reads import.json in the phone's MyMusic external files directory. It maps paths to MediaStore IDs on first initialization and does not replay on updates. Keep the original exports until a backup has been checked.
+
+## Limits
+
+This is an independent implementation. It lacks Musicolet's custom decoder and bit-perfect USB routing, automatic ReplayGain calculation, full tag and artwork editing in place, broad format cutting, folder renaming, all per-device audio options, full theme and notification customization and historical period breakdowns. Browser playback depends on supported codecs. The Android service uses system codecs.

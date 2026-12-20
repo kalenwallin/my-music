@@ -1,0 +1,373 @@
+package com.kalenwallin.mymusic
+
+import android.app.*
+import android.content.*
+import android.media.*
+import android.media.session.*
+import android.os.*
+import android.provider.MediaStore
+import android.net.Uri
+import android.util.AtomicFile
+import fi.iki.elonen.NanoHTTPD
+import org.json.*
+import java.io.*
+import java.util.concurrent.FutureTask
+import java.util.concurrent.ConcurrentHashMap
+
+class Music:Service(){
+ val main=Handler(Looper.getMainLooper())
+ val files=ConcurrentHashMap<String,File>()
+ val library=MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+ val card by lazy{NowPlaying(this)}
+ val info=ConcurrentHashMap<String,JSONObject>()
+ var tracks="[]"
+ lateinit var db:JSONObject
+ lateinit var disk:AtomicFile
+ val writer=java.util.concurrent.Executors.newSingleThreadExecutor()
+ var playing=false
+ var mac=false
+ var pos=0
+ var serial=0
+ var version=(System.currentTimeMillis()%1000000000L).toInt()
+ var mp:MediaPlayer?=null
+ var prepared=false
+ lateinit var session:MediaSession
+ lateinit var server:Server
+ val name get()=db.optString("active")
+ val queue get()=db.getJSONObject("queues").optJSONObject(name)
+ val ids get()=queue?.getJSONArray("ids")?:JSONArray()
+ val index get()=queue?.optInt("index")?:0
+ val id get()=ids.optString(index)
+ var lastBackup=""
+ fun backup(data:String){
+   val today=java.time.LocalDate.now().toString()
+   if(today==lastBackup)return
+   val dir=File(getExternalFilesDir(null),"snapshots")
+   dir.mkdirs()
+   val file=AtomicFile(File(dir,"$today.json"))
+   if(!file.baseFile.exists()){
+     val out=file.startWrite()
+     try{out.write(data.toByteArray());file.finishWrite(out)}catch(e:Exception){file.failWrite(out);return}
+   }
+   lastBackup=today
+   dir.listFiles()?.filter{it.name.matches(Regex("[0-9-]+[.]json"))}?.sortedByDescending{it.name}?.drop(14)?.forEach{it.delete()}
+ }
+ fun save(){
+   val data=db.toString()
+   writer.execute{
+     val out=disk.startWrite()
+     try{out.write(data.toByteArray());disk.finishWrite(out);runCatching{backup(data)}}catch(e:Exception){disk.failWrite(out)}
+   }
+ }
+ @Synchronized fun scan(){
+   val list=JSONArray()
+   val fields=arrayOf("_id","_data","title","artist","album","album_artist","composer","genre","year","track","duration","date_added","mime_type")
+   contentResolver.query(library,fields,null,null,"title COLLATE NOCASE")!!.use{c->
+     while(c.moveToNext()){
+       val f=File(c.getString(1))
+       val key=c.getString(0)
+       files[key]=f
+       val row=JSONObject().put("id",key).put("path",f.path.removePrefix("/storage/emulated/0/"))
+       for(i in 2..12)row.put(fields[i],c.getString(i)?:"")
+       info[key]=row
+       list.put(row)
+     }
+   }
+   tracks=list.toString()
+ }
+ fun importData(){
+   disk=AtomicFile(File(filesDir,"state.json"))
+   db=if(disk.baseFile.exists())JSONObject(String(disk.readFully())) else JSONObject("""{"lists":{},"counts":{},"tags":{},"queues":{},"recent":{},"settings":{}}""")
+   val seed=File(getExternalFilesDir(null),"import.json")
+   if(seed.exists()&&!db.has("migration")){
+     db.put("counts",JSONObject())
+     val src=JSONObject(seed.readText())
+     val paths=files.entries.associate{it.value.path.removePrefix("/storage/emulated/0/") to it.key}
+     val missing=JSONArray()
+     fun match(path:String)=paths[path]?:run{missing.put(path);"missing:$path"}
+     val counts=src.getJSONObject("counts")
+     for(path in counts.keys())db.getJSONObject("counts").put(match(path),counts.getInt(path))
+     val lists=src.getJSONObject("lists")
+     for(n in lists.keys()){
+       val a=lists.getJSONArray(n)
+       db.getJSONObject("lists").put(n,JSONArray((0 until a.length()).map{match(a.getString(it))}))
+     }
+     db.put("migration",missing)
+     save()
+   }
+   pos=queue?.optInt("pos")?:0
+   val snapshot=db.toString();writer.execute{runCatching{backup(snapshot)}}
+ }
+ val settings get()=db.getJSONObject("settings")
+ val audio by lazy{getSystemService(AudioManager::class.java)}
+ val focus=AudioManager.OnAudioFocusChangeListener{if(it<0&&!mac&&playing)toggle(false)}
+ var error=""
+ fun capture(){if(prepared)pos=mp!!.currentPosition;queue?.put("pos",pos)}
+ fun report(){
+   card.update()
+   session.setPlaybackState(PlaybackState.Builder().setActions(823L or 512L).setState(if(playing)3 else 2,pos.toLong(),1f).build())
+ }
+ var tail:MediaPlayer?=null
+ var gain=1f
+ var previousGain=1f
+ var blending=false
+ var blendStart=0L
+ var checkpoint=0L
+ val monitor=object:Runnable{
+   override fun run(){
+     if(playing && prepared && !mac){
+       val p=mp!!
+       val now=SystemClock.elapsedRealtime()
+       val remaining=p.duration-p.currentPosition
+       val fade=settings.optInt("fade")*1000
+       if(now-checkpoint>30000){capture();save();checkpoint=now}
+       if(tail!=null){
+         val ratio=((now-blendStart).toFloat()/maxOf(fade,1)).coerceIn(0f,1f)
+         p.setVolume(gain*ratio,gain*ratio)
+         tail?.setVolume(previousGain*(1-ratio),previousGain*(1-ratio))
+         if(ratio>=1f){tail?.release();tail=null}
+       }else if(fade>0 && remaining in 200..fade && p.duration>2*fade && settings.optString("repeat")!="Pause" && (index+1<ids.length()||settings.optString("repeat") in listOf("All","One"))){
+         p.setOnCompletionListener(null)
+         previousGain=gain;tail=p;mp=null;prepared=false;blending=true
+         step(1,true)
+         blending=false
+       }
+     }
+     main.postDelayed(this,if(tail!=null)40 else 240)
+   }
+ }
+ fun release(){if(!blending){tail?.release();tail=null};mp?.release();mp=null;prepared=false}
+ fun load(){
+   release();serial++;error=""
+   report()
+   if(mac||!playing||id.isEmpty()){audio.abandonAudioFocus(focus);return}
+   if(audio.requestAudioFocus(focus,3,1)!=1){playing=false;error="Audio focus unavailable";report();return}
+   try{
+     val player=MediaPlayer()
+     mp=player
+     player.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK)
+     gain=if(settings.optBoolean("normalize"))files[id]?.gain()?:1f else 1f
+     player.setVolume(gain,gain)
+     player.setDataSource(this,ContentUris.withAppendedId(library,id.toLong()))
+     player.setOnPreparedListener{
+       if(it===mp){
+         prepared=true
+         if(pos>0)it.seekTo(pos)
+         if(playing){
+           if(tail!=null){it.setVolume(0f,0f);blendStart=SystemClock.elapsedRealtime()}
+           it.start()
+           runCatching{it.playbackParams=it.playbackParams.setSpeed(settings.optDouble("speed",1.0).toFloat()).setPitch(settings.optDouble("pitch",1.0).toFloat())}
+         }
+       }
+     }
+     player.setOnCompletionListener{if(it===mp)step(1,true)}
+     player.setOnErrorListener{p,_,_->if(p===mp){playing=false;error="Cannot decode this track";release();report()};true}
+     player.prepareAsync()
+   }catch(e:Exception){release();playing=false;error="File unavailable";report()}
+ }
+ fun toggle(on:Boolean){
+   capture();playing=on&&id.isNotEmpty()
+   load();save()
+ }
+ fun step(delta:Int,end:Boolean=false){
+   if(id.isEmpty())return
+   val repeat=settings.optString("repeat")
+   if(end){
+     val history=db.optJSONObject("history")?:JSONObject().also{db.put("history",it)}
+     val date=java.time.LocalDate.now().toString()
+     val daily=history.optJSONObject(date)?:JSONObject().also{history.put(date,it)}
+     daily.put(id,daily.optInt(id)+1)
+     val counts=db.getJSONObject("counts")
+     counts.put(id,counts.optInt(id)+1)
+     db.getJSONObject("recent").put(id,System.currentTimeMillis())
+     version++
+   }
+   val size=ids.length()
+   val next=if(end&&repeat=="One")index else index+delta
+   playing=!(end&&(repeat=="Pause"||(next>=size&&repeat!="All")))
+   queue!!.put("index",(next+size)%size).put("pos",0)
+   pos=0;load();save()
+ }
+ fun command(c:JSONObject):String{
+   val op=c.optString("op")
+   val n=c.optString("name")
+   val lists=db.getJSONObject("lists")
+   val qs=db.getJSONObject("queues")
+   capture()
+   when(op){
+     "sync"->if(mac&&serial==c.optInt("serial")&&playing){
+       pos=c.optInt("pos")
+       if(c.optBoolean("end"))step(1,true)
+       if(c.has("error")){playing=false;error=c.getString("error");report()}
+     }
+     "play"->toggle(!playing)
+     "next"->step(1)
+     "prev"->step(-1)
+     "seek"->{pos=c.getInt("pos").coerceAtLeast(0);queue?.put("pos",pos);if(prepared)mp!!.seekTo(pos);serial++;save()}
+     "device"->{mac=c.getBoolean("mac");load()}
+     "quit"->{toggle(false);main.postDelayed({stopSelf()},500)}
+     "share","move","rename"->{
+       val file=files.getValue(n)
+       startActivity(Intent(this,FileAction::class.java).apply{
+         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+         putExtra("op",op);putExtra("id",n.toLong());putExtra("extension",file.extension);putExtra("value",c.optString("value"))
+       })
+     }
+     "copy"->{
+       error=""
+       writer.execute{
+         runCatching{exportTrack(c)}.onFailure{main.post{error="Unable to save this audio format"}}.onSuccess{
+           main.post{android.widget.Toast.makeText(this,"Saved to Music/MyMusic",android.widget.Toast.LENGTH_LONG).show()}
+         }
+       }
+     }
+     "export"->{
+       val title=c.getString("name").replace('/','_')
+       val value=c.getString("value")
+       writer.execute{
+         val values=ContentValues().apply{
+           put(MediaStore.MediaColumns.DISPLAY_NAME,title)
+           put(MediaStore.MediaColumns.RELATIVE_PATH,"Download/MyMusic")
+           put(MediaStore.MediaColumns.MIME_TYPE,when{title.endsWith(".m3u")->"audio/x-mpegurl";title.endsWith(".csv")->"text/csv";else->"application/json"})
+         }
+         runCatching{
+           val uri=contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)!!
+           contentResolver.openOutputStream(uri)!!.bufferedWriter().use{it.write(value)}
+         }.onFailure{main.post{error="Export failed"}}
+       }
+     }
+     "volume"->audio.setStreamVolume(3,c.getInt("value"),0)
+     "","state"->{}
+     else->{
+       if(c.has("version")&&version!=c.optInt("version"))return """{"conflict":true}"""
+       when(op){
+         "restore"->{
+           val data=c.getJSONObject("value")
+           for(k in listOf("lists","counts","queues","tags","settings","recent"))data.getJSONObject(k)
+           playing=false;release();db=data;pos=queue?.optInt("pos")?:0;load()
+         }
+         "list"->{if(c.has("old"))lists.remove(c.getString("old"));if(c.has("ids"))lists.put(n,c.getJSONArray("ids"))else lists.remove(n)}
+         "tags"->db.getJSONObject("tags").put(n,c.getJSONObject("value"))
+         "settings"->{db.put("settings",c.getJSONObject("value"));if(playing)load()}
+         "delete"->{qs.remove(n);if(name==n){db.remove("active");playing=false;pos=0;load()}}
+         "queue"->{
+           if(!qs.has(n)&&qs.length()>=20)return """{"limit":true}"""
+           if(c.has("ids"))qs.put(n,JSONObject().put("ids",c.getJSONArray("ids")).put("index",c.optInt("index")).put("pos",c.optInt("pos")))
+           if(!c.optBoolean("background")){
+             db.put("active",n)
+             pos=queue!!.optInt("pos")
+             playing=c.optBoolean("play",true)&&id.isNotEmpty()
+             load()
+           }
+         }
+       }
+       version++;save();card.update()
+     }
+   }
+   return JSONObject().put("id",id).put("index",index).put("active",name).put("playing",playing).put("pos",pos).put("mac",mac).put("serial",serial).put("version",version).put("error",error).put("volume",audio.getStreamVolume(3)).put("max",audio.getStreamMaxVolume(3)).toString()
+ }
+ fun isFavorite():Boolean{
+   val list=db.getJSONObject("lists").optJSONArray("Favorites")?:return false
+   return (0 until list.length()).any{list.optString(it)==id}
+ }
+ override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
+   val op=intent?.action?:return START_NOT_STICKY
+   if(!::db.isInitialized)return START_NOT_STICKY
+   when(op){
+     "close"->{toggle(false);stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()}
+     "heart"->if(id.isNotBlank()){
+       val lists=db.getJSONObject("lists")
+       val favorites=lists.optJSONArray("Favorites")?:JSONArray().also{lists.put("Favorites",it)}
+       val i=(0 until favorites.length()).firstOrNull{favorites.optString(it)==id}
+       if(i==null)favorites.put(id) else favorites.remove(i)
+       version++;save();card.update()
+     }
+     "rewind","forward"->if(id.isNotEmpty()){
+       capture()
+       val duration=if(prepared)mp!!.duration else info[id]?.optInt("duration")?:0
+       val limit=if(duration>0)duration-1 else Int.MAX_VALUE
+       val target=(pos.toLong()+if(op=="forward")10000 else -10000).coerceIn(0L,limit.toLong())
+       command(JSONObject().put("op","seek").put("pos",target))
+       report()
+     }
+     "prev","play","next"->command(JSONObject().put("op",op))
+   }
+   return START_NOT_STICKY
+ }
+ override fun onBind(i:Intent?)=null
+ val noisy=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){if(playing&&!mac)toggle(false)}}
+ override fun onCreate(){
+   super.onCreate()
+   getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("music","MyMusic",2))
+   session=MediaSession(this,"MyMusic")
+   session.setCallback(object:MediaSession.Callback(){
+     override fun onPlay(){if(::db.isInitialized)toggle(true)}
+     override fun onPause(){if(::db.isInitialized)toggle(false)}
+     override fun onSkipToNext(){step(1)}
+     override fun onSkipToPrevious(){step(-1)}
+     override fun onSeekTo(p:Long){command(JSONObject().put("op","seek").put("pos",p))}
+   })
+   session.isActive=true
+   registerReceiver(noisy,IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+   startForeground(34,card.build("MyMusic","Choose a song","",false,false))
+   main.post(monitor)
+   server=Server();server.start(20000,false)
+ }
+ override fun onDestroy(){card.close();main.removeCallbacks(monitor);server.stop();unregisterReceiver(noisy);session.release();release();audio.abandonAudioFocus(focus);super.onDestroy()}
+ @Synchronized fun initLibrary(){
+   if(!::db.isInitialized){scan();importData();main.post{report()}}
+ }
+ val localKey by lazy{assets.open("localKey.key").bufferedReader().readText()}
+ val pairedMac by lazy{assets.open("pairedMac.key").bufferedReader().readText().trim()}
+ val remoteKey by lazy{assets.open("remoteKey.key").bufferedReader().readText()}
+ inner class Server:NanoHTTPD(18745){
+   override fun serve(s:IHTTPSession):Response{
+     fun fail(st:Response.Status)=newFixedLengthResponse(st,"text/plain",st.description)
+     val local=s.remoteIpAddress=="127.0.0.1"&&s.uri.startsWith("/$localKey/")
+     if(!local&&(s.remoteIpAddress!=pairedMac||s.headers["x-music"]!="$remoteKey"||!s.uri.startsWith("/api/")))return fail(Response.Status.FORBIDDEN)
+     val path=s.uri.substringAfter("/api/","")
+     try{
+       if(local&&!s.uri.contains("/api/")){
+         val asset=s.uri.substringAfterLast('/').ifEmpty{"index.html"}
+         return newFixedLengthResponse(Response.Status.OK,when(asset){"index.html"->"text/html";"player.css"->"text/css";else->"application/javascript"},assets.open(asset).bufferedReader().readText())
+       }
+       initLibrary()
+       val key=path.substringAfter("/")
+       if(path.startsWith("art/")||path.startsWith("audio/")){
+         val file=files[key]?:return fail(Response.Status.NOT_FOUND)
+         if(path.startsWith("art/")){
+           val data=runCatching{
+             val bitmap=contentResolver.loadThumbnail(ContentUris.withAppendedId(library,key.toLong()),android.util.Size(600,600),null)
+             ByteArrayOutputStream().apply{bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,this)}.toByteArray()
+           }.getOrNull()?:return fail(Response.Status.NOT_FOUND)
+           return newFixedLengthResponse(Response.Status.OK,"image/jpeg",data.inputStream(),data.size.toLong()).apply{addHeader("Cache-Control","private, max-age=86400")}
+         }
+         val total=file.length()
+         val range=s.headers["range"]?.substringAfter("bytes=")
+         val start=range?.substringBefore("-")?.toLongOrNull()?:0L
+         val last=minOf(range?.substringAfter("-")?.toLongOrNull()?:total-1,total-1)
+         if(start !in 0..last)return fail(Response.Status.RANGE_NOT_SATISFIABLE)
+         val stream=file.inputStream()
+         stream.channel.position(start)
+         return newFixedLengthResponse(if(range==null)Response.Status.OK else Response.Status.PARTIAL_CONTENT,contentResolver.getType(ContentUris.withAppendedId(library,key.toLong()))?:"audio/mpeg",stream,last-start+1).apply{
+           addHeader("Accept-Ranges","bytes")
+           if(range!=null)addHeader("Content-Range","bytes $start-$last/$total")
+         }
+       }
+       val body=HashMap<String,String>()
+       if(s.method==Method.POST)s.parseBody(body)
+       val result=when(path){
+         "tracks"->tracks
+         "scan"->{scan();tracks}
+         else->{
+           val cmd=JSONObject(body["postData"]?:"{}")
+           if(!local && cmd.optString("op") in listOf("share","move","rename"))return fail(Response.Status.FORBIDDEN)
+           val task=FutureTask<String>{if(path=="db")db.toString() else command(cmd)}
+           main.post(task);task.get()
+         }
+       }
+       return newFixedLengthResponse(Response.Status.OK,"application/json; charset=utf-8",result).apply{addHeader("Cache-Control","no-store")}
+     }catch(e:Exception){android.util.Log.e("MyMusic","Request failed",e);return fail(Response.Status.INTERNAL_ERROR)}
+   }
+ }
+}

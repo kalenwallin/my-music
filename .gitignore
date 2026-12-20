@@ -1,0 +1,13 @@
+node_modules
+.env*
+*.log
+dist
+.expo
+.tanstack
+**/private.json
+**/secret.ts
+*.jks
+*.key
+mobile/android/app/src/main/assets/player.js
+mobile/android/app/src/main/assets/player.css
+*.keystore

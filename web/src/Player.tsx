@@ -1,0 +1,1253 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ListMusic,
+  CirclePlay,
+  Disc3,
+  UserRound,
+  Tag,
+  Folder,
+  Library,
+  Search,
+  EllipsisVertical,
+  Ellipsis,
+  Heart,
+  History,
+  Flame,
+  Ban,
+  Clock3,
+  Shuffle,
+  Repeat,
+  Repeat1,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Rewind,
+  FastForward,
+  Volume2,
+  Monitor,
+  Smartphone,
+  ArrowLeft,
+  ArrowUpDown,
+  Info,
+  ListPlus,
+  X,
+  Music2,
+  Plus,
+  Settings,
+  ChevronUp,
+  ChevronDown,
+  Check,
+  ListEnd,
+  Radio,
+  Download,
+  AudioLines,
+} from "lucide-react";
+type Track = Record<string, string>;
+type Dict = Record<string, string[]>;
+const fields = ["title", "artist", "album", "album_artist", "composer", "genre", "year", "track"];
+const tabs = [
+  "Queues",
+  "Now playing",
+  "Albums",
+  "Artists",
+  "Genres",
+  "Folders",
+  "Playlists",
+  "Search",
+  "Settings",
+];
+const icons = [
+  ListMusic,
+  CirclePlay,
+  Disc3,
+  UserRound,
+  Tag,
+  Folder,
+  Library,
+  Search,
+  EllipsisVertical,
+];
+const smart = [
+  "All songs",
+  "Favorites",
+  "Recently added",
+  "Recently played",
+  "Most played",
+  "Not played",
+];
+const special = [Library, Heart, Clock3, History, Flame, Ban];
+const time = (ms: number) =>
+  new Date(Math.max(0, ms || 0)).toISOString().slice(ms >= 3600000 ? 11 : 14, 19);
+const unique = (a: string[]) => Array.from(new Set(a));
+const sort = (a: string, b: string) =>
+  a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+function random(a: string[]) {
+  a = a.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    let j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function Art({ id }: { id?: string }) {
+  return (
+    <span className="art">
+      <Music2 />
+      {id && (
+        <img
+          key={id}
+          loading="lazy"
+          src={"api/art/" + id}
+          onError={(e) => (e.currentTarget.style.display = "none")}
+        />
+      )}
+    </span>
+  );
+}
+export default function Player({ phone = false }) {
+  const drag = useRef("");
+  const [tree, Y] = useState(""),
+    [hierarchy, J] = useState(false);
+  const [period, H] = useState(0),
+    [byArtist, B] = useState(false);
+  const [tracks, setTracks] = useState<Track[]>([]),
+    [db, D] = useState<any>(),
+    [s, S] = useState<any>({}),
+    [offline, O] = useState(false);
+  const [tab, T] = useState(6),
+    [page, P] = useState(""),
+    [query, Q] = useState(""),
+    [modal, M] = useState(""),
+    [selected, A] = useState(""),
+    [order, R] = useState(""),
+    [limit, L] = useState(100),
+    [artist, F] = useState("artist"),
+    [msg, N] = useState("");
+  const [seek, setSeek] = useState<number>();
+  const [ask, setAsk] = useState<any>();
+  function prompt(question: string, value = "") {
+    return new Promise<string | undefined>((resolve) => setAsk({ question, value, resolve }));
+  }
+  function finish(value?: string) {
+    ask.resolve(value);
+    setAsk(undefined);
+  }
+  const swipe = useRef(0);
+  const last = useRef<any>({}),
+    rev = useRef(0),
+    audio = useRef<HTMLAudioElement | null>(null),
+    loaded = useRef(-1),
+    list = useRef<HTMLDivElement>(null);
+  async function api(key: string, c?: any) {
+    const r = await fetch(
+      "api/" + key,
+      c
+        ? {
+            method: "POST",
+            body: JSON.stringify(c),
+            headers: { "Content-Type": "application/json; charset=UTF-8" },
+          }
+        : {},
+    );
+    if (!r.ok) throw Error("Phone unavailable");
+    return r.json();
+  }
+  function notice(m: string) {
+    N(m);
+    setTimeout(() => N(""), 4000);
+  }
+  async function send(op = "", args: any = {}) {
+    try {
+      const x = await api("state", op ? { op, version: rev.current, ...args } : undefined);
+      if (x.conflict) {
+        notice("Library changed. Please try again.");
+        rev.current = 0;
+        return;
+      }
+      if (x.limit) {
+        notice("Remove a queue first (20 maximum)");
+        return;
+      }
+      if (x.version !== rev.current) {
+        D(await api("db"));
+        rev.current = x.version;
+      }
+      S(x);
+      last.current = x;
+      O(false);
+    } catch {
+      O(true);
+    }
+  }
+  useEffect(() => {
+    let alive = true,
+      ready = false;
+    async function tick() {
+      try {
+        if (!ready) {
+          setTracks(await api("tracks"));
+          ready = true;
+        }
+        const a = audio.current,
+          x = last.current;
+        if (a && x.mac && x.playing && loaded.current === x.serial && !a.paused)
+          await send("sync", { pos: Math.floor(a.currentTime * 1000), serial: x.serial });
+        else await send();
+      } catch {
+        O(true);
+      }
+      if (alive) setTimeout(tick, ready ? 850 : 2600);
+    }
+    tick();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    const a = audio.current;
+    if (!a) return;
+    if (!s.mac || !s.playing || offline) {
+      a.pause();
+      loaded.current = -1;
+      return;
+    }
+    if (loaded.current !== s.serial) {
+      loaded.current = s.serial;
+      if (!a.src.endsWith("/audio/" + s.id)) a.src = "api/audio/" + s.id;
+      a.currentTime = s.pos / 1000;
+      a.playbackRate = +db.settings.speed || 1;
+      a.play().catch((e) => {
+        if (e.name === "NotAllowedError") M("Enable Mac audio");
+      });
+    }
+  }, [s.serial, s.playing, s.mac, offline]);
+  function go(i: number, p = "") {
+    H(0);
+    B(false);
+    T(i);
+    P(p);
+    Q("");
+    R("");
+    M("");
+    L(100);
+    list.current?.scrollTo(0, 0);
+  }
+  function back() {
+    if (ask) finish();
+    else if (modal) M("");
+    else if (page) go(tab);
+    else if (tab !== 6) go(6);
+    else (window as any).ReactNativeWebView?.postMessage("exit");
+  }
+  useEffect(() => {
+    (window as any).backMusic = back;
+  }, [page, tab, modal, ask]);
+  const prefs = db?.settings || {};
+  const all = useMemo(
+    () =>
+      tracks
+        .filter(
+          (t) =>
+            +t.duration >= (prefs.minimum || 0) * 1000 &&
+            !(prefs.excluded || []).some((p: string) => t.path.startsWith(p + "/")),
+        )
+        .map(
+          (t) =>
+            ({
+              ...t,
+              ...db?.tags[t.id],
+              folder: t.path.split("/").slice(0, -1).join("/") || "Storage",
+            }) as Track,
+        ),
+    [tracks, db],
+  );
+  const map = useMemo(() => new Map(all.map((t) => [t.id, t])), [all]);
+  const lists: Dict = db?.lists || {},
+    queues = db?.queues || {},
+    queue = queues[s.active],
+    fav = lists.Favorites || [];
+  const group = ["", "", "album", artist, "genre", "folder"][tab];
+  const groups = useMemo(() => {
+    const out = new Map<string, string[]>();
+    if (group)
+      for (const t of all) {
+        const names =
+          tab === 3 || tab === 4
+            ? (t[group] || "").split(
+                new RegExp("[" + (prefs.split || ";").replace(/[\\\]\-^]/g, "\\$&") + "]"),
+              )
+            : [t[group]];
+        for (let n of names) {
+          n = n?.trim() || "Unknown";
+          if (!out.has(n)) out.set(n, []);
+          out.get(n)!.push(t.id);
+        }
+      }
+    return out;
+  }, [all, group, prefs.split]);
+  const source = page || tabs[tab],
+    title = tab === 0 ? s.active || "Queues" : source;
+  const branches = useMemo(() => {
+    if (tab !== 5 || !hierarchy) return [];
+    return unique(
+      [...groups.keys()]
+        .filter((n) => n.startsWith(tree))
+        .map((n) => n.slice(tree.length).split("/")[0])
+        .filter(Boolean),
+    ).sort(sort);
+  }, [tree, hierarchy, groups, tab]);
+  const plays = useMemo(() => {
+    if (!period) return db?.counts || {};
+    const out: Record<string, number> = {};
+    for (const [day, values] of Object.entries(db?.history || {}))
+      if (Date.parse(day) >= Date.now() - period * 86400000)
+        for (const [i, v] of Object.entries(values as Record<string, number>))
+          out[i] = (out[i] || 0) + v;
+    return out;
+  }, [db, period]);
+  const rows = useMemo(() => {
+    const search = query.toLowerCase().trim();
+    let a: Track[] = [];
+    if (tab === 0) a = (queue?.ids || []).map((i: string) => map.get(i)).filter(Boolean);
+    else if (group && page) a = groups.get(page)?.map((i) => map.get(i)!) || [];
+    else if (tab === 6 && lists[page]) a = lists[page].map((i) => map.get(i)!).filter(Boolean);
+    else if (tab === 7 || (tab === 6 && page)) {
+      a = all.slice();
+      if (page === smart[2]) a.sort((a, b) => +b.date_added - +a.date_added);
+      if (page === smart[3])
+        a = a.filter((t) => db.recent[t.id]).sort((a, b) => db.recent[b.id] - db.recent[a.id]);
+      if (page === smart[4])
+        a = a.filter((t) => plays[t.id]).sort((a, b) => plays[b.id] - plays[a.id]);
+      if (page === smart[5]) a = a.filter((t) => !db.counts[t.id]);
+    }
+    if (search)
+      a = a.filter((t) => [...fields, "path"].some((k) => t[k]?.toLowerCase().includes(search)));
+    if (order)
+      a.sort((a, b) =>
+        order === "Plays"
+          ? (db.counts[b.id] || 0) - (db.counts[a.id] || 0)
+          : sort(a[order] || "", b[order] || ""),
+      );
+    return a;
+  }, [all, tab, page, order, groups, query, s.active, queue, plays]);
+  if (!db)
+    return (
+      <main className="splash">
+        <AudioLines size={60} />
+        <h2>MyMusic</h2>
+        {offline ? "Open MyMusic on your phone and check Tailscale." : "Reading your library…"}
+      </main>
+    );
+  const now = map.get(s.id),
+    t = map.get(selected),
+    ids = rows.map((x) => x.id);
+  const current = tab === 0 ? queue?.ids : lists[page];
+  function play(id: string, shuffle = false) {
+    M("");
+    const data = shuffle ? random(unique(ids)) : unique(tab === 0 && !order ? queue.ids : ids);
+    if (!data.length) return;
+    send("queue", { name: title, ids: data, index: shuffle ? 0 : Math.max(0, data.indexOf(id)) });
+  }
+  function edit(name: string, ids: string[]) {
+    send("list", { name, ids });
+  }
+  function add(name: string, id: string) {
+    const a = lists[name] || [];
+    edit(name, a.includes(id) ? a.filter((i) => i !== id) : [...a, id]);
+  }
+  async function create(id?: string) {
+    const n = (await prompt("Playlist name"))?.trim();
+    if (!n) return;
+    if (n in lists || smart.includes(n)) return notice("That name is already in use");
+    edit(n, id ? [id] : []);
+  }
+  function update(a: string[]) {
+    if (tab !== 0) return edit(page, a);
+    const keep = a.includes(s.id);
+    send("queue", {
+      name: s.active,
+      ids: a,
+      index: keep ? a.indexOf(s.id) : 0,
+      pos: keep ? s.pos : 0,
+      play: s.playing,
+    });
+  }
+  function change(delta: number) {
+    const a = current.slice(),
+      i = a.indexOf(selected);
+    a.splice(i, 1);
+    if (delta) a.splice(Math.max(0, i + delta), 0, selected);
+    update(a);
+    M("");
+  }
+  function cfg(key: string, value: any) {
+    send("settings", { value: { ...prefs, [key]: value } });
+  }
+  function menu(i: string, m = "Song") {
+    A(i);
+    M(m);
+  }
+  function exportFile(name: string, text: string) {
+    if (phone) {
+      send("export", { name, value: text });
+      notice("Exporting to Downloads/MyMusic");
+      return;
+    }
+    const link = document.createElement("a");
+    link.download = name;
+    link.href = URL.createObjectURL(new Blob([text]));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+  }
+  const btn = (Icon: any, label: string, fn: () => void, on = false) => (
+    <button aria-label={label} title={label} className={on ? "on" : ""} onClick={fn}>
+      <Icon />
+    </button>
+  );
+  const line = (Icon: any, label: string, fn: () => void, desc?: string) => (
+    <button key={label} className="row" onClick={fn}>
+      <Icon />
+      <span>
+        {label}
+        {desc && <small>{desc}</small>}
+      </span>
+    </button>
+  );
+  const device = btn(
+    s.mac ? Monitor : Smartphone,
+    "Playback device",
+    () => M("Playback device"),
+    s.mac,
+  );
+  const transport = (
+    <div className="controls">
+      {btn(SkipBack, "Previous", () => send("prev"))}
+      {btn(Rewind, "Back 10 seconds", () => send("seek", { pos: s.pos - 10000 }))}
+      <div className="primary">
+        {btn(s.playing ? Pause : Play, s.playing ? "Pause" : "Play", () =>
+          now ? send("play") : go(6, smart[0]),
+        )}
+      </div>
+      {btn(FastForward, "Forward 10 seconds", () =>
+        send("seek", { pos: Math.min(s.pos + 10000, +now?.duration! || s.pos + 10000) }),
+      )}
+      {btn(SkipForward, "Next", () => send("next"))}
+    </div>
+  );
+  const progress = (
+    <div className="progress">
+      {time(seek ?? s.pos)}
+      <input
+        aria-label="Position"
+        type="range"
+        min={0}
+        max={now?.duration || 1}
+        value={seek ?? s.pos}
+        onChange={(e) => setSeek(+e.target.value)}
+        onPointerUp={(e) => {
+          send("seek", { pos: +e.currentTarget.value });
+          setSeek(undefined);
+        }}
+        onKeyUp={(e) => {
+          send("seek", { pos: +e.currentTarget.value });
+          setSeek(undefined);
+        }}
+      />
+      {time(+now?.duration!)}
+    </div>
+  );
+
+  const player = (
+    <section
+      className="player"
+      onTouchStart={(e) => (swipe.current = e.touches[0].clientY)}
+      onTouchEnd={(e) => {
+        const d = swipe.current - e.changedTouches[0].clientY;
+        if (Math.abs(d) > 85) send(d > 0 ? "next" : "prev");
+      }}
+    >
+      <div className="cover" onClick={() => now && menu(s.id)}>
+        <Art id={s.id} />
+      </div>
+      <div className="details">
+        <b>{now?.title || "Choose a song"}</b>
+        <button onClick={() => now && go(3, now[artist])}>
+          {now?.artist || "Browse your library"}
+        </button>
+        <button onClick={() => now && go(2, now.album)}>{now?.album}</button>
+      </div>
+      {now && (
+        <div className="actions">
+          {btn(Heart, "Favorite", () => add("Favorites", s.id), fav.includes(s.id))}
+          {btn(Info, "Song info", () => menu(s.id, "Song info"))}
+          {btn(ListPlus, "Add to playlists", () => menu(s.id, "Playlists"))}
+          {btn(Ellipsis, "Song options", () => menu(s.id))}
+          {device}
+          {btn(
+            prefs.repeat === "One" ? Repeat1 : Repeat,
+            "Repeat " + (prefs.repeat || "Off"),
+            () => M("Repeat"),
+            !!prefs.repeat && prefs.repeat !== "Off",
+          )}
+          {btn(Shuffle, "Shuffle queue", () =>
+            send("queue", {
+              name: s.active,
+              ids: [s.id, ...random(queue.ids.filter((i: string) => i !== s.id))],
+              pos: s.pos,
+              play: s.playing,
+            }),
+          )}
+        </div>
+      )}
+      {progress}
+      <div className="actions">
+        {btn(Volume2, "Volume", () => M("Volume"))}
+        {transport}
+        {btn(AudioLines, "Speed and pitch", () => M("Speed and pitch"))}
+      </div>
+    </section>
+  );
+  const filter = (n: string) => n.toLowerCase().includes(query.toLowerCase());
+  const browsing = tab === 0 || tab === 7 || !!page;
+  return (
+    <main
+      className={(phone ? "phone " : "") + (prefs.theme || "")}
+      style={{ "--accent": prefs.accent || "#65ffac" } as any}
+    >
+      {!phone && (
+        <audio
+          ref={audio}
+          onEnded={() => send("sync", { serial: s.serial, end: true })}
+          onError={() =>
+            s.mac && send("sync", { serial: s.serial, error: "Mac could not play this format" })
+          }
+        />
+      )}
+      <nav>
+        <h2>
+          <AudioLines />
+          MyMusic
+        </h2>
+        {icons.map((Icon, i) => (
+          <button
+            key={i}
+            title={tabs[i]}
+            aria-label={tabs[i]}
+            className={i === tab ? "active" : ""}
+            onClick={() => go(i)}
+          >
+            <Icon />
+            <span>{tabs[i]}</span>
+          </button>
+        ))}
+      </nav>
+      <article>
+        {tab !== 1 && (
+          <header>
+            {page && btn(ArrowLeft, "Back", back)}
+            <b>{title}</b>
+            {tab === 3 && !page && (
+              <select value={artist} onChange={(e) => F(e.target.value)}>
+                {["artist", "album_artist", "composer"].map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </select>
+            )}
+            {browsing && <small>{rows.length} songs</small>}
+            {device}
+            {browsing && btn(Shuffle, "Shuffle all", () => play("", true))}
+            {browsing && btn(ArrowUpDown, "Sort", () => M("Sort"))}
+            {(current || tab === 0) && btn(Ellipsis, "List options", () => M("List options"))}
+          </header>
+        )}
+        {tab === 6 && page === smart[4] && (
+          <div className="chips">
+            {[0, 7, 30, 365, 1825].map((n) => (
+              <button key={n} className={period === n ? "on" : ""} onClick={() => H(n)}>
+                {n ? n + " days" : "All time"}
+              </button>
+            ))}
+            <button onClick={() => B(!byArtist)}>{byArtist ? "Songs" : "Artists"}</button>
+          </div>
+        )}
+        {tab === 0 && (
+          <div className="chips">
+            {Object.keys(queues).map((n) => (
+              <button
+                key={n}
+                className={n === s.active ? "on" : ""}
+                onClick={() => send("queue", { name: n })}
+              >
+                {n} · {queues[n].ids.length}
+              </button>
+            ))}
+            {!queue && "Play a song to start a queue."}
+          </div>
+        )}
+        {tab === 1 ? (
+          player
+        ) : (
+          <div
+            className="list"
+            ref={list}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              if (el.scrollTop + el.clientHeight > el.scrollHeight - 600) L(limit + 100);
+            }}
+          >
+            {tab === 6 && !page && (
+              <>
+                {smart.map((n, i) => filter(n) && line(special[i], n, () => go(6, n)))}
+                <h4>Your playlists {btn(Plus, "New playlist", () => create())}</h4>
+                {Object.keys(lists)
+                  .filter((n) => n !== "Favorites" && filter(n))
+                  .sort(sort)
+                  .map((n) => line(ListMusic, n, () => go(6, n), lists[n].length + " songs"))}
+              </>
+            )}
+            {tab === 5 && !page && (
+              <>
+                <div className="chips">
+                  <button
+                    onClick={() => {
+                      J(!hierarchy);
+                      Y("");
+                    }}
+                  >
+                    {hierarchy ? "All folders" : "Folder tree"}
+                  </button>
+                  {hierarchy && tree && (
+                    <button
+                      onClick={() =>
+                        Y(
+                          tree.split("/").slice(0, -2).join("/") +
+                            (tree.split("/").length > 2 ? "/" : ""),
+                        )
+                      }
+                    >
+                      ↑ {tree}
+                    </button>
+                  )}
+                </div>
+                {hierarchy && (
+                  <>
+                    {tree &&
+                      groups.has(tree.slice(0, -1)) &&
+                      line(Music2, "Songs in this folder", () => go(5, tree.slice(0, -1)))}
+                    {branches.filter(filter).map((n) =>
+                      line(Folder, n, () => {
+                        if ([...groups.keys()].some((g) => g.startsWith(tree + n + "/")))
+                          Y(tree + n + "/");
+                        else go(5, tree + n);
+                        Q("");
+                      }),
+                    )}
+                  </>
+                )}
+              </>
+            )}
+            {group && !page && !(tab === 5 && hierarchy) && (
+              <div className={tab === 2 ? "grid" : ""}>
+                {[...groups.keys()]
+                  .filter(filter)
+                  .sort(sort)
+                  .slice(0, limit)
+                  .map((n) => (
+                    <button key={n} className="row" onClick={() => go(tab, n)}>
+                      <Art id={groups.get(n)![0]} />
+                      <span>
+                        {n}
+                        <small>{groups.get(n)!.length} songs</small>
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            )}
+            {period > 0 && <p>Time ranges include plays recorded by MyMusic.</p>}
+            {byArtist &&
+              Object.entries(
+                rows.reduce(
+                  (a, r) => {
+                    a[r.artist] = (a[r.artist] || 0) + plays[r.id];
+                    return a;
+                  },
+                  Object.create(null) as Record<string, number>,
+                ),
+              )
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, limit)
+                .map(([n, v]) =>
+                  line(
+                    UserRound,
+                    n,
+                    () => {
+                      F("artist");
+                      go(3, n);
+                    },
+                    v + " plays",
+                  ),
+                )}
+            {browsing &&
+              !byArtist &&
+              rows.slice(0, limit).map((r, i) => (
+                <div
+                  key={r.id + i}
+                  draggable={!!current && !order && !query}
+                  onDragStart={() => (drag.current = r.id)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (!current || !drag.current) return;
+                    const a = current.slice();
+                    const j = a.indexOf(drag.current);
+                    if (j >= 0) {
+                      a.splice(j, 1);
+                      a.splice(i, 0, drag.current);
+                      update(a);
+                    }
+                    drag.current = "";
+                  }}
+                  className={"track " + (r.id === s.id ? "on" : "")}
+                >
+                  <button className="row" onClick={() => play(r.id)}>
+                    <Art id={r.id} />
+                    <span>
+                      {r.title}
+                      <small>{r.artist}</small>
+                      <small>{r.album}</small>
+                    </span>
+                    <aside>
+                      {!!plays[r.id] && <em>{plays[r.id]}</em>}
+                      <small>{time(+r.duration)}</small>
+                    </aside>
+                  </button>
+                  {btn(Ellipsis, "Options for " + r.title, () => menu(r.id))}
+                </div>
+              ))}
+            {browsing && !rows.length && <p>No songs here yet</p>}
+            {tab === 8 && (
+              <>
+                <h4>Playback</h4>
+                {line(
+                  AudioLines,
+                  "ReplayGain on phone",
+                  () => cfg("normalize", !prefs.normalize),
+                  prefs.normalize ? "Reduce volume using track gain tags" : "Off",
+                )}
+                {line(
+                  Radio,
+                  "Crossfade on phone",
+                  () => M("Crossfade"),
+                  prefs.fade ? prefs.fade + " seconds" : "Off",
+                )}
+                {line(
+                  s.mac ? Monitor : Smartphone,
+                  "Playback device",
+                  () => M("Playback device"),
+                  s.mac ? "Mac" : "Phone",
+                )}
+                {line(AudioLines, "Speed and pitch", () => M("Speed and pitch"))}
+                {line(Repeat, "Repeat", () => M("Repeat"), prefs.repeat || "Off")}
+                <h4>Library</h4>
+                {line(
+                  Clock3,
+                  "Minimum length",
+                  async () => {
+                    const value = await prompt(
+                      "Minimum duration in seconds",
+                      String(prefs.minimum || 0),
+                    );
+                    if (value && +value >= 0) cfg("minimum", +value);
+                  },
+                  (prefs.minimum || 0) + " seconds",
+                )}
+                {(prefs.excluded || []).map((p: string) =>
+                  line(Folder, "Include " + p, () =>
+                    cfg(
+                      "excluded",
+                      prefs.excluded.filter((v: string) => v !== p),
+                    ),
+                  ),
+                )}
+                {line(
+                  Search,
+                  "Scan for music",
+                  async () => {
+                    setTracks(await api("scan"));
+                    notice("Library refreshed");
+                  },
+                  all.length + " local tracks",
+                )}
+                {line(
+                  Tag,
+                  "Artist and genre separators",
+                  async () => {
+                    let x = await prompt(
+                      "Separate names at any of these characters",
+                      prefs.split || ";",
+                    );
+                    if (x) cfg("split", x);
+                  },
+                  prefs.split || ";",
+                )}
+                <label>
+                  Import M3U or restore a MyMusic backup
+                  <input
+                    type="file"
+                    accept=".m3u,.m3u8,.json"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      try {
+                        const text = await file.text();
+                        if (file.name.endsWith(".json")) {
+                          const data = JSON.parse(text);
+                          const backup = data.db || data;
+                          if (
+                            !backup.counts ||
+                            !backup.lists ||
+                            !backup.queues ||
+                            !backup.settings ||
+                            !backup.recent ||
+                            !backup.tags
+                          )
+                            throw Error();
+                          if (
+                            data.tracks &&
+                            data.tracks.some((r: Track) => map.get(r.id)?.path !== r.path)
+                          )
+                            return notice("Backup belongs to another library");
+                          if (
+                            confirm("Replace playlists, tags, counts and queues with this backup?")
+                          )
+                            await send("restore", { value: backup });
+                        } else {
+                          const paths = new Map(all.map((t) => [t.path, t.id]));
+                          const lines = text.split(/\r?\n/).filter((l) => l && !l.startsWith("#"));
+                          let matches = lines
+                            .map((l) => paths.get(l.replace(/^.*storage\/emulated\/0\//, "")))
+                            .filter(Boolean) as string[];
+                          if (!matches.length) return notice("No matching tracks");
+                          const n = (
+                            await prompt("Playlist name", file.name.replace(/\.m3u8?$/i, ""))
+                          )?.trim();
+                          if (n && !(n in lists) && !smart.includes(n)) {
+                            edit(n, matches);
+                            notice(matches.length + " of " + lines.length + " paths matched");
+                          }
+                        }
+                      } catch {
+                        notice("Could not import this file");
+                      }
+                    }}
+                  />
+                </label>
+                {line(Download, "Download library backup", () =>
+                  exportFile("MyMusic.json", JSON.stringify({ db, tracks })),
+                )}
+                {line(Download, "Export play counts", () =>
+                  exportFile(
+                    "Most played.csv",
+                    "FILE_PATH,PLAY_COUNT\n" +
+                      all
+                        .map(
+                          (t) =>
+                            JSON.stringify(t.path).replaceAll('\\"', '""') +
+                            "," +
+                            (db.counts[t.id] || 0),
+                        )
+                        .join("\n"),
+                  ),
+                )}
+                <h4>Appearance</h4>
+                <div className="chips">
+                  {["Dark", "Black", "Light"].map((x) => (
+                    <button key={x} onClick={() => cfg("theme", x)}>
+                      {x}
+                    </button>
+                  ))}
+                  {["#65ffac", "#8ecaff", "#ffbb70", "#ffa4ce"].map((x) => (
+                    <button
+                      key={x}
+                      style={{ background: x }}
+                      aria-label={x}
+                      onClick={() => cfg("accent", x)}
+                    />
+                  ))}
+                </div>
+                <p>
+                  MyMusic · {Object.keys(lists).length} playlists ·{" "}
+                  {Object.values<number>(db.counts)
+                    .reduce((a, b) => a + b, 0)
+                    .toLocaleString()}{" "}
+                  plays
+                </p>
+                {phone &&
+                  line(X, "Close MyMusic and disconnect Mac", async () => {
+                    await send("quit");
+                    (window as any).ReactNativeWebView.postMessage("exit");
+                  })}
+              </>
+            )}
+          </div>
+        )}
+        {tab !== 1 && tab !== 8 && (
+          <footer>
+            <Search />
+            <input
+              placeholder={"Search " + title.toLowerCase() + "…"}
+              autoFocus={tab === 7}
+              key={tab}
+              value={query}
+              onChange={(e) => {
+                Q(e.target.value);
+                L(100);
+                list.current?.scrollTo(0, 0);
+              }}
+            />
+            {query && btn(X, "Clear", () => Q(""))}
+          </footer>
+        )}
+        {tab !== 1 && now && (
+          <div className="mini">
+            <button className="row" onClick={() => go(1)}>
+              <Art id={s.id} />
+              <span>
+                {now.title}
+                <small>{now.artist}</small>
+              </span>
+            </button>
+            {btn(s.playing ? Pause : Play, "Play or pause", () => send("play"))}
+            {btn(SkipForward, "Next", () => send("next"))}
+          </div>
+        )}
+      </article>
+      {tab !== 1 && <aside className="right">{player}</aside>}
+      {(offline || msg || s.error) && (
+        <output>{offline ? "Disconnected · Open MyMusic on your phone" : msg || s.error}</output>
+      )}
+      {ask && (
+        <div className="shade" style={{ zIndex: 10 }}>
+          <form
+            className="dialog"
+            onSubmit={(e) => {
+              e.preventDefault();
+              finish(String(new FormData(e.currentTarget).get("answer")));
+            }}
+          >
+            <label>
+              {ask.question}
+              <input name="answer" autoFocus defaultValue={ask.value} />
+            </label>
+            <div className="chips">
+              <button type="button" onClick={() => finish()}>
+                Cancel
+              </button>
+              <button className="save">Save</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {modal && (
+        <div className="shade" onClick={() => M("")}>
+          <section className="dialog" onClick={(e) => e.stopPropagation()}>
+            <header>
+              <b>{modal === "Song" ? t?.title : modal}</b>
+              {btn(X, "Close", () => M(""))}
+            </header>
+            {modal === "Enable Mac audio" &&
+              line(Play, "Enable playback in this browser", () => {
+                audio.current?.play();
+                M("");
+              })}
+            {modal === "Playback device" && (
+              <>
+                {[false, true].map((mac) =>
+                  line(
+                    mac ? Monitor : Smartphone,
+                    (mac ? "Mac" : "Phone") + (s.mac === mac ? "  ✓" : ""),
+                    () => {
+                      send("device", { mac });
+                      M("");
+                    },
+                    mac ? "Keep the MyMusic tab open on your Mac" : "Play on this Android device",
+                  ),
+                )}
+              </>
+            )}
+            {modal === "Volume" && (
+              <label>
+                Phone volume
+                <input
+                  type="range"
+                  max={s.max}
+                  value={s.volume}
+                  onChange={(e) => send("volume", { value: +e.target.value })}
+                />
+              </label>
+            )}
+            {modal === "Crossfade" &&
+              [0, 1, 2, 3, 5, 8, 10].map((n) =>
+                line(AudioLines, n ? n + " seconds" : "Off", () => {
+                  cfg("fade", n);
+                  M("");
+                }),
+              )}
+            {modal === "Speed and pitch" &&
+              ["speed", "pitch"].map((k) => (
+                <label key={k}>
+                  {k} · {prefs[k] || 1}×
+                  <input
+                    type="range"
+                    min=".5"
+                    max="2"
+                    step=".05"
+                    defaultValue={prefs[k] || 1}
+                    onPointerUp={(e) => cfg(k, +e.currentTarget.value)}
+                  />
+                </label>
+              ))}
+            {modal === "Repeat" &&
+              ["Off", "All", "One", "Pause"].map((k) =>
+                line(Repeat, k === "Pause" ? "Load next and pause" : k, () => {
+                  cfg("repeat", k);
+                  M("");
+                }),
+              )}
+            {modal === "Sort" &&
+              [
+                "Original",
+                "title",
+                "artist",
+                "album",
+                "year",
+                "track",
+                "duration",
+                "path",
+                "Plays",
+              ].map((k) =>
+                line(ArrowUpDown, k, () => {
+                  R(k === "Original" ? "" : k);
+                  M("");
+                }),
+              )}
+            {modal === "List options" && (
+              <>
+                {line(ListPlus, "Save as playlist", async () => {
+                  const n = (await prompt("New playlist name"))?.trim();
+                  if (n && !(n in lists) && !smart.includes(n)) edit(n, ids);
+                  M("");
+                })}
+                {tab === 6 &&
+                  page !== "Favorites" &&
+                  line(Tag, "Rename playlist", async () => {
+                    const n = (await prompt("Name", page))?.trim();
+                    if (n && !(n in lists) && !smart.includes(n)) {
+                      send("list", { name: n, old: page, ids: current });
+                      go(6, n);
+                    }
+                  })}
+                {current &&
+                  line(Download, "Export M3U", () =>
+                    exportFile(title + ".m3u", "#EXTM3U\n" + rows.map((r) => r.path).join("\n")),
+                  )}
+                {current &&
+                  page !== "Favorites" &&
+                  line(X, tab === 0 ? "Remove queue" : "Remove playlist", () => {
+                    if (confirm("Remove " + title + "?")) {
+                      send(tab === 0 ? "delete" : "list", { name: title });
+                      go(tab);
+                    }
+                  })}
+              </>
+            )}
+            {modal === "Song" && t && (
+              <>
+                {line(Heart, fav.includes(selected) ? "Remove favorite" : "Favorite", () => {
+                  add("Favorites", selected);
+                  M("");
+                })}
+                {line(ListPlus, "Add to playlists", () => M("Playlists"))}
+                {line(ListMusic, "Add to another queue", () => M("Choose queue"))}
+                {queue &&
+                  [true, false].map((next) =>
+                    line(ListEnd, next ? "Play after current song" : "Add to queue", () => {
+                      let a = queue.ids.filter((i: string) => i !== selected);
+                      if (s.id !== selected) {
+                        a.splice(next ? a.indexOf(s.id) + 1 : a.length, 0, selected);
+                        send("queue", {
+                          name: s.active,
+                          ids: a,
+                          index: a.indexOf(s.id),
+                          pos: s.pos,
+                          play: s.playing,
+                        });
+                      }
+                      M("");
+                    }),
+                  )}
+                {current?.includes(selected) && (
+                  <>
+                    {line(ListMusic, "Move to position", async () => {
+                      const n = Number(await prompt("Position (1–" + current.length + ")"));
+                      if (
+                        Number.isInteger(n) &&
+                        n >= 1 &&
+                        n <= current.length &&
+                        n - 1 !== current.indexOf(selected)
+                      )
+                        change(n - 1 - current.indexOf(selected));
+                    })}
+                    {line(ChevronUp, "Move up", () => change(-1))}
+                    {line(ChevronDown, "Move down", () => change(1))}
+                    {line(X, "Remove from this list", () => change(0))}
+                  </>
+                )}
+                {line(Tag, "Edit tags", () => M("Edit tags"))}
+                {line(Download, "Save copy with tags", () => {
+                  send("copy", {
+                    name: selected,
+                    value: Object.fromEntries(fields.map((f) => [f, t[f]])),
+                  });
+                  M("");
+                  notice("Preparing a copy in Music/MyMusic");
+                })}
+                {["audio/mp4", "audio/aac", "audio/x-m4a"].includes(t.mime_type) &&
+                  line(AudioLines, "Extract AAC clip", () => M("Extract AAC clip"))}
+                {phone && (
+                  <>
+                    {line(Radio, "Share audio file", () => {
+                      send("share", { name: selected });
+                      M("");
+                    })}
+                    {line(Folder, "Move to Music subfolder", async () => {
+                      const value = await prompt("Folder inside Music");
+                      if (value) send("move", { name: selected, value });
+                      M("");
+                    })}
+                    {line(Tag, "Rename audio file", async () => {
+                      const value = await prompt(
+                        "File name without extension",
+                        t.path
+                          .split("/")
+                          .pop()
+                          ?.replace(/\.[^.]*$/, ""),
+                      );
+                      if (value) send("rename", { name: selected, value });
+                      M("");
+                    })}
+                  </>
+                )}
+                {line(Info, "Song info", () => M("Song info"))}
+                {line(Disc3, "Go to album", () => go(2, t.album))}
+                {line(Folder, "Go to folder", () => go(5, t.folder))}
+                {line(Ban, "Exclude folder from library", () => {
+                  if (confirm("Hide " + t.folder + "? Restore it in Settings.")) {
+                    cfg("excluded", [...(prefs.excluded || []), t.folder]);
+                    go(6);
+                  }
+                })}
+              </>
+            )}
+            {modal === "Choose queue" && (
+              <>
+                {line(Plus, "New queue", async () => {
+                  const name = (await prompt("Queue name"))?.trim();
+                  if (name && !(name in queues))
+                    send("queue", { name, ids: [selected], background: true });
+                  M("");
+                })}
+                {Object.keys(queues)
+                  .filter((n) => n !== s.active)
+                  .map((n) =>
+                    line(ListMusic, n, () => {
+                      send("queue", {
+                        name: n,
+                        ...queues[n],
+                        ids: unique([...queues[n].ids, selected]),
+                        background: true,
+                      });
+                      M("");
+                    }),
+                  )}
+              </>
+            )}
+            {modal === "Playlists" && (
+              <>
+                {line(Plus, "New playlist", () => create(selected))}
+                {Object.keys(lists)
+                  .sort(sort)
+                  .map((n) =>
+                    line(lists[n].includes(selected) ? Check : Plus, n, () => add(n, selected)),
+                  )}
+              </>
+            )}
+            {modal === "Extract AAC clip" && t && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const v = new FormData(e.currentTarget),
+                    start = Number(v.get("start")) * 1000,
+                    end = Number(v.get("end")) * 1000;
+                  if (end <= start) return notice("End must follow start");
+                  send("copy", { name: selected, start, end });
+                  M("");
+                  notice("Saving clip in Music/MyMusic");
+                }}
+              >
+                <label>
+                  Start in seconds
+                  <input type="number" min="0" step="0.01" name="start" defaultValue={0} required />
+                </label>
+                <label>
+                  End in seconds
+                  <input
+                    type="number"
+                    step="0.01"
+                    name="end"
+                    defaultValue={Math.floor(+t.duration / 1000)}
+                    required
+                  />
+                </label>
+                <button className="save">Save clip</button>
+              </form>
+            )}
+            {modal === "Song info" && t && (
+              <>
+                <p>{db.counts[selected] || 0} plays</p>
+                {[...fields, "path", "mime_type"].map((k) => (
+                  <p key={k}>
+                    <small>{k}</small>
+                    {t[k]}
+                  </p>
+                ))}
+              </>
+            )}
+            {modal === "Edit tags" && t && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  send("tags", {
+                    name: selected,
+                    value: Object.fromEntries(new FormData(e.currentTarget)),
+                  });
+                  M("");
+                }}
+              >
+                {fields.map((k) => (
+                  <label key={k}>
+                    {k}
+                    <input name={k} defaultValue={t[k]} />
+                  </label>
+                ))}
+                <p>Saved in MyMusic on both devices. Original files stay unchanged.</p>
+                <button className="save">Save tags</button>
+              </form>
+            )}
+          </section>
+        </div>
+      )}
+    </main>
+  );
+}

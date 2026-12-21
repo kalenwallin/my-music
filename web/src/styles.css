@@ -16,7 +16,8 @@ main {
   --line: #383839;
   --fg: #fafafa;
   --muted: #afafb3;
-  --accent: #65ffac;
+  --green: #65ffac;
+  --accent: var(--green);
   background: var(--bg);
   color: var(--fg);
   display: flex;
@@ -34,7 +35,8 @@ main {
   --line: #ddd;
   --fg: #191919;
   --muted: #666;
-  --accent: #008056 !important;
+  --green: #008056;
+  --accent: var(--green) !important;
   color-scheme: light;
 }
 button,
@@ -230,6 +232,11 @@ h4 {
 }
 .track {
   padding: 0 9px;
+}
+.track[aria-current="true"] {
+  outline: 1px solid var(--green);
+  outline-offset: -1px;
+  border-radius: 8px;
 }
 .track .row,
 .mini .row {

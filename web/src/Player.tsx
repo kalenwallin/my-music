@@ -1113,7 +1113,12 @@ export default function Player({ phone = false }) {
             {browsing &&
               !byArtist &&
               rows.slice(0, limit).map((r, i) => (
-                <div key={r.id + i} data-row className={"track " + (r.id === mark ? "on" : "")}>
+                <div
+                  key={r.id + i}
+                  data-row
+                  aria-current={(tab === 0 && shown === s.active && r.id === s.id) || undefined}
+                  className={"track " + (r.id === mark ? "on" : "")}
+                >
                   {current &&
                     !order &&
                     !query &&

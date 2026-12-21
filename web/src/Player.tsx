@@ -1,6 +1,7 @@
 import { NowPlayingPane } from "./NowPlayingPane";
 import { controls as glyph, phoneTabs } from "./PlayerIcons";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   ListMusic,
   CirclePlay,
@@ -45,6 +46,12 @@ import {
   Download,
   Upload,
   AudioLines,
+  Pencil,
+  Save,
+  Timer,
+  Circle,
+  CircleDot,
+  GripVertical,
 } from "lucide-react";
 type Track = Record<string, string>;
 type Dict = Record<string, string[]>;
@@ -205,7 +212,6 @@ export default function Player({ phone = false }) {
     return () => window.removeEventListener("message", close);
   }, []);
   const importInput = useRef<HTMLInputElement>(null);
-  const drag = useRef("");
   const [tree, Y] = useState(""),
     [hierarchy, J] = useState(false);
   const [period, H] = useState(0),
@@ -223,6 +229,9 @@ export default function Player({ phone = false }) {
     [limit, L] = useState(100),
     [artist, F] = useState("artist"),
     [msg, N] = useState("");
+  // A queue opened on the Queues tab without playing it; "" shows the playing queue.
+  const [viewing, V] = useState("");
+  useEffect(() => V(""), [s.active]);
   const [seek, setSeek] = useState<number>();
   // Unsaved album art in the tag editor: a new picture, or a mark ("none" removes, "" restores).
   const [cover, setCover] = useState<{ image?: string; preview?: string; mark?: string }>();
@@ -236,6 +245,9 @@ export default function Player({ phone = false }) {
   );
   // The Change album art dialog over the tag editor, with the phone's newest photos.
   const [picker, setPicker] = useState(false);
+  // Filters the playlists in the Add to playlists dialog.
+  const [find, setFind] = useState("");
+  useEffect(() => setFind(""), [modal]);
   const [photos, setPhotos] = useState<string[]>([]);
   async function loadPhotos() {
     try {
@@ -284,6 +296,12 @@ export default function Player({ phone = false }) {
   const [ask, setAsk] = useState<any>();
   function prompt(question: string, value = "") {
     return new Promise<string | undefined>((resolve) => setAsk({ question, value, resolve }));
+  }
+  // A yes or no question in the same dialog, with the confirming button named by action.
+  function approve(question: string, action: string) {
+    return new Promise<boolean>((resolve) =>
+      setAsk({ question, action, resolve: (v?: string) => resolve(v !== undefined) }),
+    );
   }
   function finish(value?: string) {
     ask.resolve(value);
@@ -428,6 +446,7 @@ export default function Player({ phone = false }) {
     B(false);
     T(i);
     P(p);
+    V("");
     Q("");
     R("");
     M("");
@@ -468,6 +487,9 @@ export default function Player({ phone = false }) {
   const lists: Dict = db?.lists || {},
     queues = db?.queues || {},
     queue = queues[s.active],
+    names = Object.keys(queues),
+    shown = viewing in queues ? viewing : s.active in queues ? s.active : names[0],
+    viewed = queues[shown],
     fav = lists.Favorites || [];
   const group = ["", "", "album", artist, "genre", "folder"][tab];
   const groups = useMemo(() => {
@@ -489,7 +511,7 @@ export default function Player({ phone = false }) {
     return out;
   }, [all, group, prefs.split]);
   const source = page || tabs[tab],
-    title = tab === 0 ? s.active || "Queues" : source;
+    title = tab === 0 ? shown || "Queues" : source;
   const branches = useMemo(() => {
     if (tab !== 5 || !hierarchy) return [];
     return unique(
@@ -511,7 +533,7 @@ export default function Player({ phone = false }) {
   const rows = useMemo(() => {
     const search = query.toLowerCase().trim();
     let a: Track[] = [];
-    if (tab === 0) a = (queue?.ids || []).map((i: string) => map.get(i)).filter(Boolean);
+    if (tab === 0) a = (viewed?.ids || []).map((i: string) => map.get(i)).filter(Boolean);
     else if (group && page) a = groups.get(page)?.map((i) => map.get(i)!) || [];
     else if (tab === 6 && lists[page]) a = lists[page].map((i) => map.get(i)!).filter(Boolean);
     else if (tab === 7 || (tab === 6 && page)) {
@@ -532,7 +554,7 @@ export default function Player({ phone = false }) {
           : sort(a[order] || "", b[order] || ""),
       );
     return a;
-  }, [all, tab, page, order, groups, query, s.active, queue, plays]);
+  }, [all, tab, page, order, groups, query, viewed, plays]);
   if (!db)
     return (
       <main className="splash">
@@ -544,36 +566,167 @@ export default function Player({ phone = false }) {
   const now = map.get(s.id),
     t = map.get(selected),
     ids = rows.map((x) => x.id);
-  const current = tab === 0 ? queue?.ids : lists[page];
+  const current = tab === 0 ? viewed?.ids : lists[page];
+  // An inactive queue marks the song it will resume from rather than the one playing.
+  const mark = tab === 0 && shown !== s.active ? viewed?.ids[viewed.index || 0] : s.id;
   function play(id: string, shuffle = false) {
     M("");
-    const data = shuffle ? random(unique(ids)) : unique(tab === 0 && !order ? queue.ids : ids);
+    const data = shuffle ? random(unique(ids)) : unique(tab === 0 && !order ? viewed.ids : ids);
     if (!data.length) return;
     send("queue", { name: title, ids: data, index: shuffle ? 0 : Math.max(0, data.indexOf(id)) });
   }
   function edit(name: string, ids: string[]) {
+    D({ ...db, lists: { ...lists, [name]: ids } });
     send("list", { name, ids });
   }
   function add(name: string, id: string) {
     const a = lists[name] || [];
     edit(name, a.includes(id) ? a.filter((i) => i !== id) : [...a, id]);
   }
-  async function create(id?: string) {
-    const n = (await prompt("Playlist name"))?.trim();
+  async function create(id?: string, name = "") {
+    const n = (await prompt("Playlist name", name))?.trim();
     if (!n) return;
     if (n in lists || smart.includes(n)) return notice("That name is already in use");
     edit(n, id ? [id] : []);
   }
   function update(a: string[]) {
     if (tab !== 0) return edit(page, a);
-    const keep = a.includes(s.id);
+    // While the current song stays, playback carries on; removing it moves to the song after it.
+    const active = shown === s.active,
+      keep = a.includes(mark),
+      index = keep ? a.indexOf(mark) : Math.max(0, Math.min(current.indexOf(mark), a.length - 1));
+    D({ ...db, queues: { ...queues, [shown]: { ...viewed, ids: a, index } } });
     send("queue", {
-      name: s.active,
+      name: shown,
       ids: a,
-      index: keep ? a.indexOf(s.id) : 0,
-      pos: keep ? s.pos : 0,
+      index,
+      pos: keep ? (active ? s.pos : viewed.pos) : 0,
       play: s.playing,
+      background: !active || keep,
     });
+  }
+  function view(n: string) {
+    V(n);
+    L(100);
+    list.current?.scrollTo(0, 0);
+  }
+  // Shuffle keeps the queue's current song first, so playback is not interrupted.
+  async function shuffleQueue(name: string) {
+    const q = queues[name];
+    if (!q?.ids.length || !(await approve("Shuffle this queue?", "Shuffle"))) return;
+    const first = name === s.active ? s.id : q.ids[q.index || 0];
+    send("queue", {
+      name,
+      ids: [first, ...random(q.ids.filter((i: string) => i !== first))],
+      index: 0,
+      pos: name === s.active ? s.pos : q.pos,
+      background: true,
+    });
+  }
+  async function removeQueues(remove: string[], question: string) {
+    if (!remove.length || !(await approve(question, "Remove"))) return;
+    send("delete", { name: remove[0], names: remove });
+  }
+  async function renameQueue(old: string) {
+    const n = (await prompt("Queue name", old))?.trim();
+    if (!n || n === old) return;
+    if (n in queues) return notice("That name is already in use");
+    D({ ...db, queues: Object.fromEntries(names.map((k) => [k === old ? n : k, queues[k]])) });
+    if (shown === old) V(n);
+    send("rename-queue", { old, name: n });
+  }
+  function moveQueue(from: number, to: number) {
+    const a = names.slice();
+    a.splice(to, 0, ...a.splice(from, 1));
+    D({ ...db, queues: Object.fromEntries(a.map((k) => [k, queues[k]])) });
+    send("arrange", { names: a });
+  }
+  // Move a song by its row position, which skips songs missing from the library.
+  function moveSong(from: number, to: number) {
+    const id = rows[from].id,
+      a = current.filter((i: string) => i !== id);
+    a.splice(a.indexOf(rows[to].id) + (to > from ? 1 : 0), 0, id);
+    update(a);
+  }
+  // Drag a row by its handle: the row follows the finger, the rows it passes slide aside and
+  // the list scrolls near its edges. The new order renders before the offsets are cleared.
+  function dragRow(e: React.PointerEvent, from: number, drop: (from: number, to: number) => void) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget as HTMLElement,
+      row = handle.closest<HTMLElement>("[data-row]")!,
+      parent = row.parentElement!,
+      items = Array.from(parent.children).filter(
+        (x): x is HTMLElement => x instanceof HTMLElement && "row" in x.dataset,
+      ),
+      box = row.closest<HTMLElement>(".list, .dialog")!,
+      size = row.offsetHeight,
+      start = e.clientY,
+      top = box.scrollTop;
+    let y = start,
+      to = from,
+      frame = 0;
+    handle.setPointerCapture(e.pointerId);
+    parent.classList.add("sorting");
+    row.classList.add("dragging");
+    function layout() {
+      // Kept within the rows, so the moving row never stretches the scroll area.
+      const dy = Math.max(
+        -from * size,
+        Math.min((items.length - 1 - from) * size, y - start + box.scrollTop - top),
+      );
+      to = from + Math.round(dy / size);
+      items.forEach((x, k) => {
+        x.style.transform =
+          x === row
+            ? `translateY(${dy}px)`
+            : k > from && k <= to
+              ? `translateY(${-size}px)`
+              : k < from && k >= to
+                ? `translateY(${size}px)`
+                : "";
+      });
+    }
+    function scroll() {
+      const r = box.getBoundingClientRect(),
+        edge = 60,
+        v = y < r.top + edge ? y - r.top - edge : y > r.bottom - edge ? y - r.bottom + edge : 0;
+      if (v) {
+        box.scrollTop += v / 4;
+        layout();
+      }
+      frame = requestAnimationFrame(scroll);
+    }
+    function move(ev: PointerEvent) {
+      y = ev.clientY;
+      layout();
+    }
+    function end(ev: PointerEvent) {
+      cancelAnimationFrame(frame);
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      parent.classList.remove("sorting");
+      row.classList.remove("dragging");
+      items.forEach((x) => (x.style.transform = ""));
+      if (ev.type === "pointerup" && to !== from) flushSync(() => drop(from, to));
+    }
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+    frame = requestAnimationFrame(scroll);
+  }
+  const handle = (label: string, fn: (e: React.PointerEvent) => void) => (
+    <span className="handle" role="button" aria-label={label} title={label} onPointerDown={fn}>
+      {phone ? <glyph.Drag /> : <GripVertical />}
+    </span>
+  );
+  async function saveList() {
+    const n = (await prompt("New playlist name"))?.trim();
+    if (!n) return;
+    if (n in lists || smart.includes(n)) return notice("That name is already in use");
+    edit(n, ids);
+    notice("Saved as " + n);
   }
   function change(delta: number) {
     const a = current.slice(),
@@ -721,14 +874,7 @@ export default function Player({ phone = false }) {
             () => M("Repeat"),
             !!prefs.repeat && prefs.repeat !== "Off" && (!phone || prefs.repeat !== "One"),
           )}
-          {btn(phone ? glyph.Order : Shuffle, "Shuffle queue", () =>
-            send("queue", {
-              name: s.active,
-              ids: [s.id, ...random(queue.ids.filter((i: string) => i !== s.id))],
-              pos: s.pos,
-              play: s.playing,
-            }),
-          )}
+          {btn(phone ? glyph.Order : Shuffle, "Shuffle queue", () => shuffleQueue(s.active))}
         </div>
       )}
       {progress}
@@ -790,7 +936,48 @@ export default function Player({ phone = false }) {
         ))}
       </nav>
       <article>
-        {tab !== 1 && (
+        {tab === 0 &&
+          (viewed ? (
+            <>
+              <div className="queue-pick">
+                <button className="picker" aria-label="Choose queue" onClick={() => M("Queues")}>
+                  <b>
+                    {names.indexOf(shown) + 1}. {shown}
+                  </b>
+                  <ChevronDown />
+                </button>
+                {btn(X, "Remove queue", () => removeQueues([shown], "Remove " + shown + "?"))}
+              </div>
+              <header className="queue-tools">
+                {shown === s.active
+                  ? btn(s.playing ? Pause : Play, s.playing ? "Pause" : "Play", () => send("play"))
+                  : btn(Play, "Play this queue", () => send("queue", { name: shown }))}
+                {btn(Shuffle, "Shuffle queue", () => shuffleQueue(shown))}
+                {btn(ArrowUpDown, "Sort", () => M("Sort"))}
+                <span className="count">
+                  <span>
+                    <b>{viewed.ids.length ? (shown === s.active ? s.index : viewed.index || 0) + 1 : 0}</b>{" "}
+                    / {viewed.ids.length}
+                  </span>
+                  <small>
+                    <Timer />
+                    {time(
+                      viewed.ids.reduce(
+                        (n: number, i: string) => n + (Number(map.get(i)?.duration) || 0),
+                        0,
+                      ),
+                    ).replace(/^0(?=\d:)/, "")}
+                  </small>
+                </span>
+                {btn(Save, "Save as playlist", saveList)}
+                {!phone && device}
+                {btn(Ellipsis, "Queue options", () => M("List options"))}
+              </header>
+            </>
+          ) : (
+            <p>Play a song to start a queue.</p>
+          ))}
+        {tab !== 1 && tab !== 0 && (
           <header>
             {page && btn(ArrowLeft, "Back", back)}
             <b>{title}</b>
@@ -805,7 +992,7 @@ export default function Player({ phone = false }) {
             {device}
             {browsing && btn(Shuffle, "Shuffle all", () => play("", true))}
             {browsing && btn(ArrowUpDown, "Sort", () => M("Sort"))}
-            {(current || tab === 0) && btn(Ellipsis, "List options", () => M("List options"))}
+            {current && btn(Ellipsis, "List options", () => M("List options"))}
           </header>
         )}
         {tab === 6 && page === smart[4] && (
@@ -816,20 +1003,6 @@ export default function Player({ phone = false }) {
               </button>
             ))}
             <button onClick={() => B(!byArtist)}>{byArtist ? "Songs" : "Artists"}</button>
-          </div>
-        )}
-        {tab === 0 && (
-          <div className="chips">
-            {Object.keys(queues).map((n) => (
-              <button
-                key={n}
-                className={n === s.active ? "on" : ""}
-                onClick={() => send("queue", { name: n })}
-              >
-                {n} · {queues[n].ids.length}
-              </button>
-            ))}
-            {!queue && "Play a song to start a queue."}
           </div>
         )}
         {tab === 1 ? (
@@ -938,25 +1111,11 @@ export default function Player({ phone = false }) {
             {browsing &&
               !byArtist &&
               rows.slice(0, limit).map((r, i) => (
-                <div
-                  key={r.id + i}
-                  draggable={!!current && !order && !query}
-                  onDragStart={() => (drag.current = r.id)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (!current || !drag.current) return;
-                    const a = current.slice();
-                    const j = a.indexOf(drag.current);
-                    if (j >= 0) {
-                      a.splice(j, 1);
-                      a.splice(i, 0, drag.current);
-                      update(a);
-                    }
-                    drag.current = "";
-                  }}
-                  className={"track " + (r.id === s.id ? "on" : "")}
-                >
+                <div key={r.id + i} data-row className={"track " + (r.id === mark ? "on" : "")}>
+                  {current &&
+                    !order &&
+                    !query &&
+                    handle("Drag to move " + r.title, (e) => dragRow(e, i, moveSong))}
                   <button className="row" onClick={() => play(r.id)}>
                     <Art id={r.id} t={r} />
                     <span>
@@ -1144,10 +1303,10 @@ export default function Player({ phone = false }) {
           </div>
         )}
         {tab !== 1 && tab !== 8 && (
-          <footer>
+          <footer className={tab === 0 ? "queue-search" : ""}>
             <Search />
             <input
-              placeholder={"Search " + title.toLowerCase() + "…"}
+              placeholder={tab === 0 ? "Search in this queue…" : "Search " + title.toLowerCase() + "…"}
               autoFocus={tab === 7}
               key={tab}
               value={query}
@@ -1237,25 +1396,36 @@ export default function Player({ phone = false }) {
             className="dialog ask"
             onSubmit={(e) => {
               e.preventDefault();
-              finish(String(new FormData(e.currentTarget).get("answer")));
+              finish(ask.action ? "" : String(new FormData(e.currentTarget).get("answer")));
             }}
           >
             <label>
               {ask.question}
-              <input name="answer" autoFocus defaultValue={ask.value} />
+              {!ask.action && <input name="answer" autoFocus defaultValue={ask.value} />}
             </label>
             <div className="chips">
               <button type="button" onClick={() => finish()}>
                 Cancel
               </button>
-              <button className="save">Save</button>
+              <button className="save" autoFocus={!!ask.action}>
+                {ask.action || "Save"}
+              </button>
             </div>
           </form>
         </div>
       )}
       {modal && (
         <div className="shade" onClick={() => M("")}>
-          <section className="dialog" onClick={(e) => e.stopPropagation()}>
+          <section
+            key={modal}
+            className={"dialog" + (modal === "Playlists" ? " searchable" : "")}
+            // Keep the opening height while filtering, so the dialog does not jump around.
+            ref={(el) => {
+              if (el && modal === "Playlists" && !el.style.minHeight)
+                el.style.minHeight = `min(${el.offsetHeight}px, 85dvh)`;
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
             {modal === "Edit tags" ? (
               // The check submits the tag form below, so Enter in a field still saves.
               <header className="back">
@@ -1355,10 +1525,9 @@ export default function Player({ phone = false }) {
               )}
             {modal === "List options" && (
               <>
-                {line(ListPlus, "Save as playlist", async () => {
-                  const n = (await prompt("New playlist name"))?.trim();
-                  if (n && !(n in lists) && !smart.includes(n)) edit(n, ids);
+                {line(ListPlus, "Save as playlist", () => {
                   M("");
+                  void saveList();
                 })}
                 {tab === 6 &&
                   page !== "Favorites" &&
@@ -1375,9 +1544,11 @@ export default function Player({ phone = false }) {
                   )}
                 {current &&
                   page !== "Favorites" &&
-                  line(X, tab === 0 ? "Remove queue" : "Remove playlist", () => {
-                    if (confirm("Remove " + title + "?")) {
-                      send(tab === 0 ? "delete" : "list", { name: title });
+                  line(X, tab === 0 ? "Remove queue" : "Remove playlist", async () => {
+                    M("");
+                    if (tab === 0) return removeQueues([shown], "Remove " + shown + "?");
+                    if (await approve("Remove " + title + "?", "Remove")) {
+                      send("list", { name: title });
                       go(tab);
                     }
                   })}
@@ -1502,6 +1673,52 @@ export default function Player({ phone = false }) {
                 })}
               </>
             )}
+            {modal === "Queues" && (
+              <>
+                <div>
+                  {names.map((n, i) => (
+                    <div key={n} data-row className="queue">
+                      {handle("Drag to move " + n, (e) => dragRow(e, i, moveQueue))}
+                      <button
+                        className="row"
+                        aria-label={n + (n === s.active ? ", playing" : "")}
+                        onClick={() => {
+                          view(n);
+                          M("");
+                        }}
+                      >
+                        {n === shown ? <CircleDot /> : <Circle />}
+                        <small>{i + 1}</small>
+                        {n === s.active && <Play className="playing" />}
+                        <span>{n}</span>
+                      </button>
+                      {btn(Pencil, "Rename " + n, () => renameQueue(n))}
+                      {btn(X, "Remove " + n, () => removeQueues([n], "Remove " + n + "?"))}
+                    </div>
+                  ))}
+                </div>
+                {(() => {
+                  const others = names.filter((n) => n !== shown && n !== s.active);
+                  return (
+                    others.length > 0 && (
+                      <button
+                        className="text-action"
+                        onClick={() =>
+                          removeQueues(
+                            others,
+                            "Remove " +
+                              (others.length === 1 ? others[0] : others.length + " other queues") +
+                              "?",
+                          )
+                        }
+                      >
+                        Remove all other queues
+                      </button>
+                    )
+                  );
+                })()}
+              </>
+            )}
             {modal === "Choose queue" && (
               <>
                 {line(Plus, "New queue", async () => {
@@ -1527,12 +1744,23 @@ export default function Player({ phone = false }) {
             )}
             {modal === "Playlists" && (
               <>
-                {line(Plus, "New playlist", () => create(selected))}
+                {line(Plus, "New playlist", () => create(selected, find.trim()))}
                 {Object.keys(lists)
+                  .filter((n) => n.toLowerCase().includes(find.trim().toLowerCase()))
                   .sort(sort)
                   .map((n) =>
                     line(lists[n].includes(selected) ? Check : Plus, n, () => add(n, selected)),
                   )}
+                <div className="dialog-search">
+                  <Search />
+                  <input
+                    aria-label="Search playlists"
+                    placeholder="Search playlists…"
+                    value={find}
+                    onChange={(e) => setFind(e.target.value)}
+                  />
+                  {find && btn(X, "Clear search", () => setFind(""))}
+                </div>
               </>
             )}
             {modal === "Extract AAC clip" && t && (

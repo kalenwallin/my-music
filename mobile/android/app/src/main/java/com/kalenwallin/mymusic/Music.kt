@@ -308,7 +308,30 @@ class Music:Service(){
            db.put("settings",updated)
            if(playing && audioChanged)load()
          }
-         "delete"->{qs.remove(n);if(name==n){db.remove("active");playing=false;pos=0;load()}}
+         "delete"->{
+           val names=c.optJSONArray("names")?.let{a->(0 until a.length()).map{a.getString(it)}}?:listOf(n)
+           val active=name
+           names.forEach{qs.remove(it)}
+           if(active in names){db.remove("active");playing=false;pos=0;load()}
+         }
+         // Queue order in the Queues dialog. Queues missing from the list keep their place at the end.
+         "arrange"->{
+           val names=c.getJSONArray("names")
+           val next=JSONObject()
+           for(i in 0 until names.length())qs.optJSONObject(names.getString(i))?.let{next.put(names.getString(i),it)}
+           for(k in qs.keys())if(!next.has(k))next.put(k,qs.get(k))
+           db.put("queues",next)
+         }
+         "rename-queue"->{
+           val old=c.getString("old")
+           if(n.isNotBlank()&&qs.has(old)&&!qs.has(n)){
+             val next=JSONObject()
+             for(k in qs.keys())next.put(if(k==old)n else k,qs.get(k))
+             val active=name==old
+             db.put("queues",next)
+             if(active)db.put("active",n)
+           }
+         }
          "queue"->{
            if(!qs.has(n)&&qs.length()>=20)return """{"limit":true}"""
            if(c.has("ids"))qs.put(n,JSONObject().put("ids",c.getJSONArray("ids")).put("index",c.optInt("index")).put("pos",c.optInt("pos")))

@@ -11,14 +11,15 @@ class NowPlaying(private val service:Music){
     private val worker=Executors.newSingleThreadExecutor()
     private var current:String?=null
     private var cover:Bitmap?=null
-    private var colors=defaultColors
+    private var background=defaultBackground
     private var last:List<Any?>?=null
     private var closed=false
     private val manager=service.getSystemService(NotificationManager::class.java)
     companion object {
-        private val defaultColors=Pair(0xff101719.toInt(),0xff65ffac.toInt())
-        // Pick the strongest hue cluster, weighting colourful midtones over borders and text.
-        fun palette(art:Bitmap):Pair<Int,Int>{
+        private val defaultBackground=0xff101719.toInt()
+        private val defaultAccent=0xff65ffac.toInt()
+        // A dark background from the strongest hue cluster, weighting colourful midtones over borders and text.
+        fun palette(art:Bitmap):Int{
             val weights=FloatArray(24)
             val hsv=FloatArray(3)
             var brightness=0f
@@ -31,12 +32,13 @@ class NowPlaying(private val service:Music){
             }
             val bin=weights.indices.maxByOrNull{weights[it]}?:0
             val value=(.012f+.145f*brightness/samples).coerceIn(.031f,.16f)
-            if(weights[bin]<1f)return Pair(Color.HSVToColor(floatArrayOf(0f,0f,value)),Color.WHITE)
-            val hue=bin*15f
-            return Pair(Color.HSVToColor(floatArrayOf(hue,1f,value)),Color.HSVToColor(floatArrayOf(hue,.42f,1f)))
+            if(weights[bin]<1f)return Color.HSVToColor(floatArrayOf(0f,0f,value))
+            return Color.HSVToColor(floatArrayOf(bin*15f,1f,value))
         }
     }
     fun close(){closed=true;worker.shutdownNow()}
+    // A favorite gets a filled heart in the app's accent color, like the player screen.
+    private fun accent()=runCatching{Color.parseColor(service.settings.optString("accent"))}.getOrDefault(defaultAccent)
     private fun action(op:String):PendingIntent=PendingIntent.getService(service,0,
         Intent(service,Music::class.java).setAction(op),PendingIntent.FLAG_IMMUTABLE)
     fun build(title:String,artist:String,album:String,liked:Boolean,playing:Boolean,upcoming:List<String> = emptyList()):Notification{
@@ -53,14 +55,14 @@ class NowPlaying(private val service:Music){
             setImageViewResource(R.id.np_play,if(playing)R.drawable.np_pause else R.drawable.np_play)
             setContentDescription(R.id.np_play,if(playing)"Pause" else "Play")
             setImageViewResource(R.id.np_heart,if(liked)R.drawable.np_liked else R.drawable.np_heart)
-            setInt(R.id.np_heart,"setColorFilter",if(liked)colors.second else Color.WHITE)
+            setInt(R.id.np_heart,"setColorFilter",if(liked)accent() else Color.WHITE)
             setContentDescription(R.id.np_heart,if(liked)"Remove favorite" else "Favorite")
             for((button,op) in mapOf(R.id.np_heart to "heart",R.id.np_prev to "prev",R.id.np_play to "play",R.id.np_next to "next",R.id.np_close to "close"))
                 setOnClickPendingIntent(button,action(op))
         }
         return Notification.Builder(service,"music")
             .setSmallIcon(R.drawable.np_wave).setShowWhen(false)
-            .setOnlyAlertOnce(true).setOngoing(true).setColorized(true).setColor(colors.first)
+            .setOnlyAlertOnce(true).setOngoing(true).setColorized(true).setColor(background)
             .apply{if(android.os.Build.VERSION.SDK_INT>=31)setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)}
             .setSubText(album.ifBlank{null}).setContentTitle(title).setContentText(artist)
             .setCustomContentView(views(false)).setCustomBigContentView(views(true))
@@ -72,7 +74,7 @@ class NowPlaying(private val service:Music){
         val mark=service.covers[key]
         val art="$key#$mark"
         if(current!=art){
-            current=art;cover=null;colors=defaultColors
+            current=art;cover=null;background=defaultBackground
             if(key.isNotEmpty()&&mark!="none")worker.execute{
                 val bitmap=runCatching{
                     val custom=service.artwork(key)
@@ -89,7 +91,7 @@ class NowPlaying(private val service:Music){
                 }.getOrNull()
                 if(bitmap!=null){
                     val theme=palette(bitmap)
-                    service.main.post{if(!closed&&art==current){cover=bitmap;colors=theme;update()}}
+                    service.main.post{if(!closed&&art==current){cover=bitmap;background=theme;update()}}
                 }
             }
         }
@@ -117,7 +119,7 @@ class NowPlaying(private val service:Music){
             val by=(edit?.optString("artist")?:track?.optString("artist")).orEmpty()
             if(by.isBlank()||by=="<unknown>")song else "$song  ·  $by"
         }
-        val state=listOf(key,title,artist,album,liked,service.playing,cover,upcoming)
+        val state=listOf(key,title,artist,album,liked,service.playing,cover,upcoming,accent())
         if(last==state)return
         last=state
         service.session.setMetadata(MediaMetadata.Builder()

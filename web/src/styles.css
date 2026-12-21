@@ -241,6 +241,112 @@ h4 {
 .track aside {
   text-align: right;
 }
+/* Queues tab: the queue picker, its toolbar, and drag handles for reordering rows. */
+.queue-pick {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px 4px 8px;
+  flex-shrink: 0;
+}
+.queue-pick .picker {
+  flex: 1;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px 10px 8px 14px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  text-align: left;
+}
+.queue-pick b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+header.queue-tools {
+  justify-content: space-between;
+}
+.queue-tools .count {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.queue-tools .count small {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--fg);
+}
+.queue-tools .count svg {
+  width: 14px;
+  height: 14px;
+}
+.handle {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 34px;
+  flex-shrink: 0;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.on > .handle {
+  color: inherit;
+}
+.sorting > [data-row] {
+  transition: transform 0.15s;
+}
+.sorting > .dragging {
+  position: relative;
+  z-index: 2;
+  transition: none;
+  background: var(--panel);
+  box-shadow: 0 8px 24px #0009;
+  cursor: grabbing;
+}
+.dialog .queue {
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 6px;
+}
+.dialog .queue .row {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 6px;
+  gap: 12px;
+}
+.dialog .queue .row svg {
+  color: var(--fg);
+}
+.dialog .queue .row small {
+  margin: 0;
+  min-width: 18px;
+  color: var(--fg);
+}
+.dialog .queue .row .playing {
+  width: 18px;
+  height: 18px;
+  margin-right: -6px;
+  color: var(--accent);
+  fill: currentColor;
+}
+.text-action {
+  margin: 10px 16px 0;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 .track small {
   font-size: 12px;
 }
@@ -362,6 +468,11 @@ em {
 .chips button {
   border: 1px solid var(--line);
   min-width: 44px;
+  gap: 6px;
+}
+.chips button svg {
+  width: 16px;
+  height: 16px;
 }
 .shade {
   position: fixed;
@@ -398,6 +509,32 @@ em {
 }
 .dialog .row {
   min-height: 47px;
+}
+/* Add to playlists: a search bar pinned to the bottom of the dialog. */
+.dialog.searchable {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+.dialog-search {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+  margin-top: auto;
+  min-height: 54px;
+  padding: 4px 12px 4px 22px;
+  border-top: 1px solid var(--line);
+  background: inherit;
+  color: var(--muted);
+  font-size: 15px;
+}
+.dialog-search input {
+  flex: 1;
+  min-width: 0;
+  outline: none;
 }
 .dialog .row svg {
   color: var(--muted);
@@ -671,6 +808,11 @@ output {
     border-bottom: 1px solid var(--line);
     padding-left: 24px;
   }
+  /* The queue keeps its picker on top, so its search sits under the songs. */
+  footer.queue-search {
+    order: 0;
+    border-bottom: none;
+  }
 }
 @media (max-width: 930px) {
   main {
@@ -855,7 +997,8 @@ output {
 .phone .actions button.on {
   color: var(--accent);
 }
-.phone .actions button.on .lucide-heart {
+/* A favorite shows a filled heart in the accent color; otherwise it is outlined. */
+.actions button.on .lucide-heart {
   fill: currentColor;
 }
 .phone .controls {

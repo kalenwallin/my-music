@@ -117,7 +117,15 @@ class Music:Service(){
  }
  val settings get()=db.getJSONObject("settings")
  val audio by lazy{getSystemService(AudioManager::class.java)}
- val focus=AudioManager.OnAudioFocusChangeListener{if(it<0&&!mac&&playing)toggle(false)}
+ // Set when an alarm, timer or call takes focus for a while, so playback resumes when it hands focus back.
+ var interrupted=false
+ val focus=AudioManager.OnAudioFocusChangeListener{
+   if(!mac)when(it){
+     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK->if(playing){capture();playing=false;interrupted=true;load();save()}
+     AudioManager.AUDIOFOCUS_LOSS->if(playing||interrupted)toggle(false)
+     AudioManager.AUDIOFOCUS_GAIN->if(interrupted&&!playing)toggle(true)
+   }
+ }
  var error=""
  fun capture(){if(prepared)pos=mp!!.currentPosition;queue?.put("pos",pos)}
  fun report(){
@@ -159,8 +167,10 @@ class Music:Service(){
    preview.stop()
    release();serial++;error=""
    report()
-   if(mac||!playing||id.isEmpty()){audio.abandonAudioFocus(focus);return}
-   if(audio.requestAudioFocus(focus,3,1)!=1){playing=false;error="Audio focus unavailable";report();return}
+   if(mac||id.isEmpty())interrupted=false
+   if(mac||!playing||id.isEmpty()){if(!interrupted)audio.abandonAudioFocus(focus);return}
+   if(audio.requestAudioFocus(focus,3,1)!=1){playing=false;interrupted=false;error="Audio focus unavailable";report();return}
+   interrupted=false
    try{
      val player=MediaPlayer()
      mp=player
@@ -185,7 +195,7 @@ class Music:Service(){
    }catch(e:Exception){release();playing=false;error="File unavailable";report()}
  }
  fun toggle(on:Boolean){
-   capture();playing=on&&id.isNotEmpty()
+   capture();playing=on&&id.isNotEmpty();interrupted=false
    load();save()
  }
  fun step(delta:Int,end:Boolean=false){
@@ -220,7 +230,7 @@ class Music:Service(){
        if(c.has("error")){playing=false;error=c.getString("error");report()}
      }
      "play"->if(!playing || !c.optBoolean("ensurePlaying"))toggle(!playing)
-     "pause"->{preview.stop();if(playing)toggle(false)}
+     "pause"->{preview.stop();if(playing||interrupted)toggle(false)}
      "next"->step(1)
      "prev"->step(-1)
      "seek"->{pos=c.getInt("pos").coerceAtLeast(0);queue?.put("pos",pos);if(prepared)mp!!.seekTo(pos);serial++;save()}
@@ -344,7 +354,7 @@ class Music:Service(){
    return START_NOT_STICKY
  }
  override fun onBind(i:Intent?)=null
- val noisy=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){preview.stop();if(playing&&!mac)toggle(false)}}
+ val noisy=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){preview.stop();if((playing||interrupted)&&!mac)toggle(false)}}
  override fun onCreate(){
    super.onCreate()
    getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("music","MyMusic",2))

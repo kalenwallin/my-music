@@ -21,8 +21,8 @@
         <ImageView android:id="@+id/np_next" style="@style/PlayerButton" android:src="@drawable/np_next" android:contentDescription="Next"/>
         <ImageView android:id="@+id/np_close" style="@style/PlayerButton" android:paddingVertical="9dp" android:src="@drawable/np_close" android:contentDescription="Close"/>
     </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="1dp" android:background="#19ffffff"/>
-    <TextView style="@style/PlayerLine" android:paddingStart="16dp" android:textSize="13sp"
+    <LinearLayout android:id="@+id/up_divider" android:layout_width="match_parent" android:layout_height="1dp" android:background="#19ffffff"/>
+    <TextView android:id="@+id/up_label" style="@style/PlayerLine" android:paddingStart="16dp" android:textSize="13sp"
         android:textStyle="bold" android:layout_marginTop="6dp" android:text="Upcoming songs"/>
     <TextView android:id="@+id/up_first" style="@style/QueueLine"/>
     <TextView android:id="@+id/up_second" style="@style/QueueLine"/>

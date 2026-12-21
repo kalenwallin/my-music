@@ -155,6 +155,7 @@ android {
 dependencies {
     implementation "org.nanohttpd:nanohttpd:2.3.1"
     implementation "io.github.kyant0:taglib:1.0.6"
+    implementation "androidx.palette:palette:1.0.0"
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 

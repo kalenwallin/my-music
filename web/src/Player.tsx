@@ -826,13 +826,6 @@ export default function Player({ phone = false }) {
   const player = (
     <section
       className="player"
-      style={
-        phone && s.id
-          ? ({
-              "--artwork": now?.artwork === "none" ? "none" : `url("${artUrl(s.id, now)}")`,
-            } as React.CSSProperties)
-          : undefined
-      }
       onTouchStart={(e) => (swipe.current = e.touches[0].clientY)}
       onTouchEnd={(e) => {
         const d = swipe.current - e.changedTouches[0].clientY;
@@ -890,7 +883,16 @@ export default function Player({ phone = false }) {
   return (
     <main
       className={(phone ? "phone " : "") + (prefs.theme || "")}
-      style={{ "--accent": prefs.accent || "#65ffac" } as any}
+      style={
+        {
+          "--accent": prefs.accent || "#65ffac",
+          // The phone's Now playing tab blurs the art across the whole screen.
+          ...(phone &&
+            s.id && {
+              "--artwork": now?.artwork === "none" ? "none" : `url("${artUrl(s.id, now)}")`,
+            }),
+        } as any
+      }
     >
       {cutter && (
         <iframe

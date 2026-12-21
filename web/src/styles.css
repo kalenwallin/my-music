@@ -275,6 +275,9 @@ header.queue-tools {
   font-size: 14px;
   line-height: 1.3;
 }
+.queue-tools .count b {
+  font-size: inherit;
+}
 .queue-tools .count small {
   display: flex;
   align-items: center;
@@ -918,11 +921,18 @@ output {
   width: 24px;
   height: 24px;
 }
+/* The WebView runs under the status and navigation bars, and App.tsx passes their heights as
+   --top and --bottom. Both bars stay dark except on Now playing. */
+.phone {
+  border: 0 solid #0d0b0e;
+  border-width: var(--top, 0px) 0 var(--bottom, 0px);
+}
 .phone nav {
   height: 57px;
   padding-top: 1px;
   flex: none;
   border-bottom: 2px solid #ffffff30;
+  background: none;
 }
 .phone nav button {
   color: color-mix(in srgb, var(--fg) 40%, transparent);
@@ -942,26 +952,33 @@ output {
   --fg: #fff;
   --muted: #bab8bb;
 }
-.phone .player {
+/* Now playing: like Musicolet, the album art's colours fill the whole screen, under the tabs and
+   (except in the light theme, whose bars stay dark) both system bars. */
+.phone:has(> article > .player) {
   position: relative;
   isolation: isolate;
-  color: var(--fg);
 }
-.phone .player::before {
+.phone:not(.Light):has(> article > .player) {
+  border-width: 0;
+  padding: var(--top, 0px) 0 var(--bottom, 0px);
+}
+.phone:has(> article > .player)::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -150px;
   z-index: -1;
   pointer-events: none;
-  background-image: var(--artwork);
-  background-repeat: no-repeat;
-  background-position: center 38%;
-  background-size: 140% auto;
-  filter: blur(22vw);
-  opacity: 0.48;
+  /* The art spans the screen and a larger copy fills the margin around it, so the blur keeps the
+     art's colours out to the screen edges instead of fading them. */
+  background:
+    var(--artwork) center / calc(100% - 300px) calc(100% - 300px) no-repeat,
+    var(--artwork) center / 100% 100% no-repeat;
+  filter: blur(130px);
+  opacity: 0.5;
 }
-.phone:not(.Light):not(.Black) .player {
-  background: linear-gradient(#0d0b0d, #171619 36%, #16141a 57%, #0b080e 98%);
+.phone .player {
+  color: var(--fg);
+  background: none;
 }
 .phone .player .art {
   border-radius: 0;
@@ -1057,7 +1074,7 @@ output {
     max-width: none;
   }
   .phone .cover {
-    width: min(88vw, calc(100dvh - 306px));
+    width: min(88vw, calc(100dvh - 306px - var(--top, 0px) - var(--bottom, 0px)));
     margin: auto;
   }
   .phone .details {

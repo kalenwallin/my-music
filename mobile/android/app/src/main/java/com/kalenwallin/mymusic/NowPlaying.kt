@@ -4,6 +4,7 @@ import android.app.*
 import android.content.*
 import android.graphics.*
 import android.media.MediaMetadata
+import android.net.Uri
 import android.widget.RemoteViews
 import java.util.concurrent.Executors
 
@@ -19,6 +20,8 @@ class NowPlaying(private val service:Music){
         private val defaultAccent=0xff65ffac.toInt()
     }
     fun close(){closed=true;worker.shutdownNow()}
+    // Posts the notification again after the user swiped it away, though nothing in it changed.
+    fun restore(){last=null;update()}
     // Without album art there are no art colours, so a favorite's heart uses the app's accent colour.
     private fun accent()=runCatching{Color.parseColor(service.settings.optString("accent"))}.getOrDefault(defaultAccent)
     private fun action(op:String):PendingIntent=PendingIntent.getService(service,0,
@@ -59,7 +62,13 @@ class NowPlaying(private val service:Music){
             .apply{if(android.os.Build.VERSION.SDK_INT>=31)setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)}
             .setSubText(album.ifBlank{null}).setContentTitle(title).setContentText(artist)
             .setCustomContentView(views(false)).setCustomBigContentView(views(true))
-            .setContentIntent(PendingIntent.getActivity(service,0,Intent(service,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)).build()
+            // Android 14 lets the user swipe away an ongoing notification; the service brings it
+            // back while music plays.
+            .setDeleteIntent(action("dismissed"))
+            // A tap opens Now playing, whichever page the app was on.
+            .setContentIntent(PendingIntent.getActivity(service,0,
+                Intent(Intent.ACTION_VIEW,Uri.parse(MainActivity.NOW_PLAYING),service,MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE)).build()
     }
     fun update(){
         if(closed)return

@@ -1,5 +1,6 @@
 package com.kalenwallin.mymusic
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 
@@ -16,10 +17,18 @@ class MainActivity : ReactActivity() {
     // coloring the background, status bar, and navigation bar.
     // This is required for expo-splash-screen.
     setTheme(R.style.AppTheme);
+    // Android replays the intent that started the activity when it reopens it from Recents or
+    // recreates it, and only a tap on the notification itself should open Now playing.
+    if (savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0)
+      intent = Intent(intent).setData(null)
     super.onCreate(null)
   }
 
-  companion object { @Volatile var visible = false }
+  companion object {
+    @Volatile var visible = false
+    // The notification opens the app at this address; App.tsx reads it through Linking.
+    const val NOW_PLAYING = "mymusic://now-playing"
+  }
   override fun onPause() {
     visible = false
     super.onPause()
@@ -28,7 +37,7 @@ class MainActivity : ReactActivity() {
   override fun onResume() {
     super.onResume()
     visible = true
-    startForegroundService(android.content.Intent(this, Music::class.java))
+    startForegroundService(Intent(this, Music::class.java))
   }
 
   /**

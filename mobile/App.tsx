@@ -15,6 +15,8 @@ import { WebView } from "react-native-webview";
 import Cutter from "./Cutter";
 import token from "./secret";
 const uri = "http://127.0.0.1:18745/" + token + "/";
+// The notification opens the app at this address (MainActivity.NOW_PLAYING) to show Now playing.
+const nowPlaying = "mymusic://now-playing";
 const audio = +Platform.Version >= 33 ? P.PERMISSIONS.READ_MEDIA_AUDIO : P.PERMISSIONS.READ_EXTERNAL_STORAGE;
 // "checking" draws nothing, so the Allow screen shows only when access was refused, not while
 // Android answers for a permission that was already granted.
@@ -39,7 +41,8 @@ function Library() {
   const [access, setAccess] = useState<Access>("checking"),
     ready = access === "granted",
     [loading, setLoading] = useState(true),
-    ref = useRef<WebView<{}>>(null);
+    ref = useRef<WebView<{}>>(null),
+    cutter = useRef<{ back(): void }>(null);
   async function start(fromButton = false) {
     if (+Platform.Version >= 33) await P.request(P.PERMISSIONS.POST_NOTIFICATIONS);
     // A refusal faster than anyone could answer a prompt means Android showed none: it stops
@@ -81,7 +84,23 @@ function Library() {
   // screen, and pads its other content by their heights: from its address on the first load, and
   // from a script on later loads and when the bars change, as on rotation.
   const { top, bottom } = useSafeAreaInsets();
-  const [source] = useState(() => ({ uri: `${uri}?top=${top}&bottom=${bottom}` }));
+  // A tap on the notification opens Now playing: as the first page when it launched the app, and
+  // over whatever shows, the audio cutter included, when the app was already open.
+  const [source, setSource] = useState<{ uri: string }>();
+  useEffect(() => {
+    const load = (now: boolean) =>
+      setSource({ uri: `${uri}?top=${top}&bottom=${bottom}${now ? "&now" : ""}` });
+    Linking.getInitialURL().then(
+      (url) => load(url === nowPlaying),
+      () => load(false),
+    );
+    const sub = Linking.addEventListener("url", ({ url }) => {
+      if (url !== nowPlaying) return;
+      cutter.current?.back();
+      ref.current?.injectJavaScript("window.showNowPlaying?.();true;");
+    });
+    return () => sub.remove();
+  }, []);
   const bars = `document.documentElement.style.cssText += ";--top:${top}px;--bottom:${bottom}px";true;`;
   useEffect(() => {
     ref.current?.injectJavaScript(bars);
@@ -91,7 +110,7 @@ function Library() {
       edges={["left", "right"]}
       style={{ flex: 1, backgroundColor: "#0d0b0e", justifyContent: "center" }}
     >
-      {ready ? (
+      {ready && source ? (
         <WebView<{}>
           ref={ref}
           source={source}
@@ -115,7 +134,7 @@ function Library() {
               void Linking.openURL(data.slice(5));
           }}
         />
-      ) : access === "checking" ? (
+      ) : access !== "denied" ? (
         // The message's space is kept, so nothing moves when it shows.
         <Splash>
           <Text style={[note, { opacity: 0 }]}>Reading your library…</Text>
@@ -147,6 +166,7 @@ function Library() {
       ) : null}
       {songId ? (
         <Cutter
+          ref={cutter}
           songId={songId}
           accent={accent}
           close={(replacedId) => {

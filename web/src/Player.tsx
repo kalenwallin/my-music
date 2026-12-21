@@ -290,7 +290,8 @@ export default function Player({ phone = false }) {
     [db, D] = useState<any>(),
     [s, S] = useState<any>({}),
     [offline, O] = useState(false);
-  const [tab, T] = useState(6),
+  // The phone opens on Now playing when its notification launched the app.
+  const [tab, T] = useState(() => (new URLSearchParams(location.search).has("now") ? 1 : 6)),
     [page, P] = useState(""),
     [playlistFilter, setPlaylistFilter] = useState(false),
     [query, Q] = useState(""),
@@ -572,8 +573,16 @@ export default function Player({ phone = false }) {
     else if (tab !== 6) go(6);
     else (window as any).ReactNativeWebView?.postMessage("exit");
   }
+  // A tap on the phone's notification shows Now playing, closing whatever is over it.
+  function showNowPlaying() {
+    if (ask) finish();
+    setPicker(false);
+    setZoom("");
+    go(1);
+  }
   useEffect(() => {
     (window as any).backMusic = back;
+    (window as any).showNowPlaying = showNowPlaying;
   }, [page, tab, modal, ask, picker, zoom]);
   const prefs = db?.settings || {};
   const splitNames = useMemo(() => nameSplitter(prefs.split || ";"), [prefs.split]);
@@ -1881,16 +1890,6 @@ export default function Player({ phone = false }) {
                         }),
                     );
                 })}
-                {line(Download, "Save copy with tags", () => {
-                  send("copy", {
-                    name: selected,
-                    value: Object.fromEntries(fields.map((f) => [f, t[f]])),
-                  });
-                  M("");
-                  notice("Preparing a copy in Music/MyMusic");
-                })}
-                {["audio/mp4", "audio/aac", "audio/x-m4a"].includes(t.mime_type) &&
-                  line(AudioLines, "Extract AAC clip", () => M("Extract AAC clip"))}
                 {phone && (
                   <>
                     {line(Radio, "Share audio file", () => {
@@ -2040,36 +2039,6 @@ export default function Player({ phone = false }) {
                 change={(next) => cfg("excluded", next)}
                 back={folderBack}
               />
-            )}
-            {modal === "Extract AAC clip" && t && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const v = new FormData(e.currentTarget),
-                    start = Number(v.get("start")) * 1000,
-                    end = Number(v.get("end")) * 1000;
-                  if (end <= start) return notice("End must follow start");
-                  send("copy", { name: selected, start, end });
-                  M("");
-                  notice("Saving clip in Music/MyMusic");
-                }}
-              >
-                <label>
-                  Start in seconds
-                  <input type="number" min="0" step="0.01" name="start" defaultValue={0} required />
-                </label>
-                <label>
-                  End in seconds
-                  <input
-                    type="number"
-                    step="0.01"
-                    name="end"
-                    defaultValue={Math.floor(+t.duration / 1000)}
-                    required
-                  />
-                </label>
-                <button className="save">Save clip</button>
-              </form>
             )}
             {modal === "Song info" && t && (
               <SongInfo

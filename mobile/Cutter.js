@@ -1,6 +1,6 @@
 import { Modal, ToastAndroid } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import React, { useMemo, useRef } from "react";
+import React, { useImperativeHandle, useMemo, useRef } from "react";
 import { requireNativeModule } from "expo";
 import { WebView } from "react-native-webview";
 import { FFmpegKit, ReturnCode } from "@wekor/ffmpeg-kit-react-native";
@@ -9,9 +9,14 @@ import token from "./secret";
 import html from "./editor.generated";
 const docs = requireNativeModule("CutterDocuments");
 const baseUrl = "https://cutter.invalid/";
-export default function Cutter({ songId, accent, close }) {
+export default function Cutter({ songId, accent, close, ref }) {
   const web = useRef(null),
     file = useRef(null);
+  // Back, and the notification opening Now playing, leave through the editor's own back button,
+  // which does nothing while a save runs.
+  const back = () =>
+    web.current?.injectJavaScript("document.getElementById('close-cutter')?.click();true;");
+  useImperativeHandle(ref, () => ({ back }));
   // The editor's palette is mixed from --accent, so it matches the player's accent colour.
   const source = useMemo(
     () => ({
@@ -100,11 +105,7 @@ export default function Cutter({ songId, accent, close }) {
     }
   }
   return (
-    <Modal
-      onRequestClose={() =>
-        web.current?.injectJavaScript("document.getElementById('close-cutter')?.click();true;")
-      }
-    >
+    <Modal onRequestClose={back}>
       <SafeAreaProvider>
         <SafeAreaView style={{ flex: 1, backgroundColor: "#101312" }}>
           <WebView

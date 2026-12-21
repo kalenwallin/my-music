@@ -329,14 +329,6 @@ class Music:Service(){
          putExtra("op",op);putExtra("id",n.toLong());putExtra("extension",file.extension);putExtra("value",c.optString("value"))
        })
      }
-     "copy"->{
-       error=""
-       writer.execute{
-         runCatching{exportTrack(c)}.onFailure{main.post{error="Unable to save this audio format"}}.onSuccess{
-           main.post{android.widget.Toast.makeText(this,"Saved to Music/MyMusic",android.widget.Toast.LENGTH_LONG).show()}
-         }
-       }
-     }
      "export"->{
        val title=c.getString("name").replace('/','_')
        val value=c.getString("value")
@@ -501,6 +493,7 @@ class Music:Service(){
    if(!::db.isInitialized)return START_NOT_STICKY
    when(op){
      "close"->{toggle(false);stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()}
+     "dismissed"->if(playing)card.restore()
      "heart"->if(id.isNotBlank()){
        val lists=db.getJSONObject("lists")
        val favorites=lists.optJSONArray("Favorites")?:JSONArray().also{lists.put("Favorites",it)}

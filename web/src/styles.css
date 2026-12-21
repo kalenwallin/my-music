@@ -234,7 +234,7 @@ h4 {
   padding: 0 9px;
 }
 .track[aria-current="true"] {
-  outline: 1px solid var(--green);
+  outline: 1px solid var(--accent);
   outline-offset: -1px;
   border-radius: 8px;
 }

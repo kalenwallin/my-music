@@ -95,12 +95,14 @@ function random(a: string[]) {
 }
 // Edited artwork carries a mark from the tag overrides: "none" hides it and any other mark
 // versions the URL, so the unversioned URL in a browser cache always stays the original.
-function artUrl(id: string, mark = "", large = false) {
+// The file's modified time versions unedited art too, so art rewritten in place is fetched again.
+function artUrl(id: string, t?: Track, large = false, mark = t?.artwork || "") {
   if (mark === "none") return "";
-  return (large ? "api/cover/" : "api/art/") + id + (mark ? "?v=" + mark : "");
+  const version = mark ? "?v=" + mark : t?.date_modified ? "?m=" + t.date_modified : "";
+  return (large ? "api/cover/" : "api/art/") + id + version;
 }
-function Art({ id, large = false, mark }: { id?: string; large?: boolean; mark?: string }) {
-  const src = id ? artUrl(id, mark, large) : "";
+function Art({ id, large = false, t }: { id?: string; large?: boolean; t?: Track }) {
+  const src = id ? artUrl(id, t, large) : "";
   return (
     <span className="art">
       <Music2 />
@@ -311,6 +313,17 @@ export default function Player({ phone = false }) {
     N(m);
     setTimeout(() => N(""), 4000);
   }
+  // Save the edit in MyMusic first, then ask the phone to write it into the song file.
+  async function saveTags(id: string, args: Record<string, unknown>) {
+    if (!(await send("tags", { name: id, ...args }))) return;
+    try {
+      const r = await api("write/" + id, {});
+      if (r.written) notice("Tags saved to the song file");
+      else if (r.error) notice(r.error + " Tags are kept in MyMusic.");
+    } catch {
+      notice("Could not write the song file. Tags are kept in MyMusic.");
+    }
+  }
   async function returnFromCutter(replacedId = "") {
     // The queue or output may have changed on the other device during editing.
     const current = await send();
@@ -342,15 +355,19 @@ export default function Player({ phone = false }) {
         notice(x.failed);
         return;
       }
-      if (x.version !== rev.current) {
-        D(await api("db"));
+      const nextDb = x.version !== rev.current ? await api("db") : undefined;
+      const rescanned =
+        last.current.libraryRevision !== undefined &&
+        x.libraryRevision !== last.current.libraryRevision;
+      const nextTracks = rescanned ? await api("tracks") : undefined;
+      // Apply both together: a tag edit written to its file leaves the database as the
+      // rescanned tracks arrive, and the old values must not show in between.
+      if (nextDb) {
+        D(nextDb);
         rev.current = x.version;
       }
-      if (
-        last.current.libraryRevision !== undefined &&
-        x.libraryRevision !== last.current.libraryRevision
-      ) {
-        setTracks(await api("tracks"));
+      if (nextTracks) {
+        setTracks(nextTracks);
         if (audio.current && !x.playing) {
           audio.current.removeAttribute("src");
           loaded.current = -1;
@@ -659,8 +676,7 @@ export default function Player({ phone = false }) {
       style={
         phone && s.id
           ? ({
-              "--artwork":
-                now?.artwork === "none" ? "none" : `url("${artUrl(s.id, now?.artwork)}")`,
+              "--artwork": now?.artwork === "none" ? "none" : `url("${artUrl(s.id, now)}")`,
             } as React.CSSProperties)
           : undefined
       }
@@ -671,7 +687,7 @@ export default function Player({ phone = false }) {
       }}
     >
       <div className="cover" onClick={() => now && menu(s.id)}>
-        <Art id={s.id} large={phone} mark={now?.artwork} />
+        <Art id={s.id} large={phone} t={now} />
       </div>
       <div className="details">
         <b>{now?.title || "Choose a song"}</b>
@@ -886,7 +902,7 @@ export default function Player({ phone = false }) {
                   .slice(0, limit)
                   .map((n) => (
                     <button key={n} className="row" onClick={() => go(tab, n)}>
-                      <Art id={groups.get(n)![0]} mark={map.get(groups.get(n)![0])?.artwork} />
+                      <Art id={groups.get(n)![0]} t={map.get(groups.get(n)![0])} />
                       <span>
                         {n}
                         <small>{groups.get(n)!.length} songs</small>
@@ -942,7 +958,7 @@ export default function Player({ phone = false }) {
                   className={"track " + (r.id === s.id ? "on" : "")}
                 >
                   <button className="row" onClick={() => play(r.id)}>
-                    <Art id={r.id} mark={r.artwork} />
+                    <Art id={r.id} t={r} />
                     <span>
                       {r.title}
                       <small>{r.artist}</small>
@@ -1147,7 +1163,7 @@ export default function Player({ phone = false }) {
         {tab !== 1 && now && (
           <div className="mini">
             <button className="row" onClick={() => go(1)}>
-              <Art id={s.id} mark={now.artwork} />
+              <Art id={s.id} t={now} />
               <span>
                 {now.title}
                 <small>{now.artist}</small>
@@ -1571,16 +1587,15 @@ export default function Player({ phone = false }) {
                   );
                   const mark = cover ? cover.mark : t.artwork;
                   if (mark) value.artwork = mark;
-                  send("tags", {
-                    name: selected,
+                  M("");
+                  void saveTags(selected, {
                     value,
                     ...(cover?.image ? { artwork: cover.image } : {}),
                   });
-                  M("");
                 }}
               >
                 <CoverEditor
-                  src={cover?.preview || artUrl(selected, cover ? cover.mark : t.artwork, true)}
+                  src={cover?.preview || artUrl(selected, t, true, cover ? cover.mark : t.artwork)}
                   change={changeArt}
                   remove={() => setCover({ mark: "none" })}
                 />
@@ -1616,7 +1631,6 @@ export default function Player({ phone = false }) {
                     <input name={k} defaultValue={t[k]} />
                   </label>
                 ))}
-                <p>Saved in MyMusic on both devices. Original files stay unchanged.</p>
               </form>
             )}
           </section>

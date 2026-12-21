@@ -77,14 +77,14 @@ class Music:Service(){
  }
  @Synchronized fun scan(){
    val list=JSONArray()
-   val fields=arrayOf("_id","_data","title","artist","album","album_artist","composer","genre","year","track","duration","date_added","mime_type")
+   val fields=arrayOf("_id","_data","title","artist","album","album_artist","composer","genre","year","track","duration","date_added","mime_type","date_modified")
    contentResolver.query(library,fields,null,null,"title COLLATE NOCASE")!!.use{c->
      while(c.moveToNext()){
        val f=File(c.getString(1))
        val key=c.getString(0)
        files[key]=f
        val row=JSONObject().put("id",key).put("path",f.path.removePrefix("/storage/emulated/0/"))
-       for(i in 2..12)row.put(fields[i],c.getString(i)?:"")
+       for(i in 2 until fields.size)row.put(fields[i],c.getString(i)?:"")
        info[key]=row
        list.put(row)
      }
@@ -445,6 +445,17 @@ class Music:Service(){
            ByteArrayOutputStream().apply{bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,if(full)92 else 85,this)}.toByteArray()
          }.getOrNull()?:return fail(Response.Status.NOT_FOUND)
          return newFixedLengthResponse(Response.Status.OK,"image/jpeg",data.inputStream(),data.size.toLong()).apply{addHeader("Cache-Control","no-store")}
+       }
+       if(path.startsWith("write/")){
+         if(s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)
+         s.parseBody(HashMap())
+         val result=runCatching { Replacement.writeTags(this@Music,key) }
+         val json=JSONObject().put("saved",result.isSuccess).put("written",result.getOrDefault(false))
+         result.exceptionOrNull()?.let{
+           android.util.Log.w("MyMusic","Tag write failed",it)
+           json.put("error",if(it is IllegalStateException)it.message else "Could not write the song file.")
+         }
+         return newFixedLengthResponse(Response.Status.OK,"application/json",json.toString())
        }
        if(path.startsWith("replace/")){
          if(s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)

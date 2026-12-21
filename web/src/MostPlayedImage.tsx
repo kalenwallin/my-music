@@ -3,12 +3,13 @@ import { Check, Palette, Save, X } from "lucide-react";
 
 type Track = Record<string, string>;
 type Counts = Record<string, number>;
-export function artistRanks(rows: Track[], plays: Counts) {
+type Names = (value?: string) => string[];
+// Credit each play to every artist the tag names, as the Artists pages do.
+export function artistRanks(rows: Track[], plays: Counts, names: Names) {
   const totals = new Map<string, number>();
-  for (const t of rows) {
-    const name = t.artist || "Unknown artist";
-    totals.set(name, (totals.get(name) || 0) + plays[t.id]);
-  }
+  for (const t of rows)
+    for (const name of t.artist?.trim() ? names(t.artist) : ["Unknown artist"])
+      totals.set(name, (totals.get(name) || 0) + (plays[t.id] || 0));
   return [...totals].sort((a, b) => b[1] - a[1]);
 }
 
@@ -17,6 +18,7 @@ export function makeReport(
   plays: Counts,
   period: string,
   art: (id: string, t: Track) => string,
+  names: Names,
 ) {
   const rows = all.filter((t) => plays[t.id] > 0).sort((a, b) => plays[b.id] - plays[a.id]);
   const total = rows.reduce((n, t) => n + plays[t.id], 0);
@@ -27,7 +29,7 @@ export function makeReport(
     range: period.endsWith(" days") ? "Last " + period : period,
     time: minutes.toLocaleString() + " min",
     total,
-    artists: artistRanks(rows, plays)
+    artists: artistRanks(rows, plays, names)
       .slice(0, 10)
       .map(([name, plays]) => ({ name, plays })),
     songs: rows

@@ -2,6 +2,7 @@ import { playPeriods, periodCounts } from "./playPeriods";
 import { MostPlayedImage, artistRanks, makeReport } from "./MostPlayedImage";
 import { NowPlayingPane } from "./NowPlayingPane";
 import { SongInfo } from "./SongInfo";
+import { nameSplitter } from "./separators";
 import { controls as glyph, phoneTabs } from "./PlayerIcons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -533,6 +534,7 @@ export default function Player({ phone = false }) {
     (window as any).backMusic = back;
   }, [page, tab, modal, ask, picker, zoom]);
   const prefs = db?.settings || {};
+  const splitNames = useMemo(() => nameSplitter(prefs.split || ";"), [prefs.split]);
   const accent = prefs.accent || "#65ffac";
   const all = useMemo(
     () =>
@@ -565,20 +567,15 @@ export default function Player({ phone = false }) {
     const out = new Map<string, string[]>();
     if (group)
       for (const t of all) {
-        const names =
-          tab === 3 || tab === 4
-            ? (t[group] || "").split(
-                new RegExp("[" + (prefs.split || ";").replace(/[\\\]\-^]/g, "\\$&") + "]"),
-              )
-            : [t[group]];
-        for (let n of names) {
-          n = n?.trim() || "Unknown";
+        const keys =
+          tab === 3 || tab === 4 ? splitNames(t[group]) : [t[group]?.trim() || "Unknown"];
+        for (const n of keys) {
           if (!out.has(n)) out.set(n, []);
           out.get(n)!.push(t.id);
         }
       }
     return out;
-  }, [all, group, prefs.split]);
+  }, [all, group, splitNames]);
   const source = page || tabs[tab],
     title = tab === 0 ? shown || "Queues" : source;
   const branches = useMemo(() => {
@@ -858,6 +855,14 @@ export default function Player({ phone = false }) {
     A(i);
     M(m);
   }
+  // Open a song's artist or genre page, or ask which one when its tag names several.
+  function browse(id: string, key: string) {
+    const list = splitNames(map.get(id)?.[key]);
+    const genre = key === "genre";
+    if (!genre) F(key);
+    if (list.length === 1) go(genre ? 4 : 3, list[0]);
+    else menu(id, genre ? "Go to genre" : "Go to artist");
+  }
   function exportFile(name: string, text: string) {
     if (phone) {
       send("export", { name, value: text });
@@ -948,7 +953,7 @@ export default function Player({ phone = false }) {
       </div>
       <div className="details">
         <b>{now?.title || "Choose a song"}</b>
-        <button onClick={() => now && go(3, now[artist])}>
+        <button onClick={() => now && browse(s.id, artist)}>
           {now?.artist || "Browse your library"}
         </button>
         <button onClick={() => now && go(2, now.album)}>{now?.album}</button>
@@ -1207,7 +1212,7 @@ export default function Player({ phone = false }) {
               <p>No plays recorded for this period.</p>
             )}
             {byArtist &&
-              artistRanks(rows, plays)
+              artistRanks(rows, plays, splitNames)
                 .slice(0, limit)
                 .map(([n, v]) =>
                   line(
@@ -1327,7 +1332,7 @@ export default function Player({ phone = false }) {
                   "Artist and genre separators",
                   async () => {
                     let x = await prompt(
-                      "Separate names at any of these characters",
+                      "Separators, with spaces between them (for example ; / & feat.)",
                       prefs.split || ";",
                     );
                     if (x) cfg("split", x);
@@ -1594,7 +1599,7 @@ export default function Player({ phone = false }) {
       )}
       {modal === "Most played image" ? (
         <MostPlayedImage close={() => M("")} initialArtists={byArtist}
-          report={() => makeReport(all, plays, selectedPeriod.label, artUrl)}
+          report={() => makeReport(all, plays, selectedPeriod.label, artUrl, splitNames)}
           savePhone={phone ? async (png) => {
             if (!(await api("poster", {png})).saved) throw Error();
           } : undefined} />
@@ -1705,7 +1710,7 @@ export default function Player({ phone = false }) {
                 "path",
                 "Plays",
               ].map((k) =>
-                line(ArrowUpDown, k, () => {
+                line(ArrowUpDown, k[0].toUpperCase() + k.slice(1), () => {
                   R(k === "Original" ? "" : k);
                   M("");
                 }),
@@ -1914,6 +1919,13 @@ export default function Player({ phone = false }) {
                 })()}
               </>
             )}
+            {(modal === "Go to artist" || modal === "Go to genre") &&
+              t &&
+              splitNames(t[modal === "Go to genre" ? "genre" : artist]).map((n) =>
+                modal === "Go to genre"
+                  ? line(Tag, n, () => go(4, n))
+                  : line(UserRound, n, () => go(3, n)),
+              )}
             {modal === "Choose queue" && (
               <>
                 {line(Plus, "New queue", async () => {
@@ -1997,20 +2009,9 @@ export default function Player({ phone = false }) {
                 zoom={zoom}
                 setZoom={setZoom}
                 open={(link) => {
-                  // Open the same pages the library builds, splitting artists and genres alike.
-                  const first = (k: string) =>
-                    (t[k] || "")
-                      .split(
-                        new RegExp("[" + (prefs.split || ";").replace(/[\\\]\-^]/g, "\\$&") + "]"),
-                      )[0]
-                      .trim() || "Unknown";
                   if (link === "folder") go(5, t.folder);
                   else if (link === "album") go(2, t.album?.trim() || "Unknown");
-                  else if (link === "genre") go(4, first("genre"));
-                  else {
-                    F(link);
-                    go(3, first(link));
-                  }
+                  else browse(selected, link);
                 }}
                 edit={() => {
                   setCover(undefined);

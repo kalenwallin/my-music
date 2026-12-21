@@ -1,6 +1,7 @@
 import { playPeriods, periodCounts } from "./playPeriods";
 import { MostPlayedImage, artistRanks, makeReport } from "./MostPlayedImage";
 import { NowPlayingPane } from "./NowPlayingPane";
+import { SongInfo } from "./SongInfo";
 import { controls as glyph, phoneTabs } from "./PlayerIcons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -311,6 +312,9 @@ export default function Player({ phone = false }) {
   );
   // The Change album art dialog over the tag editor, with the phone's newest photos.
   const [picker, setPicker] = useState(false);
+  // Song info's full-size album art, closed by Back before the dialog.
+  const [zoom, setZoom] = useState(false);
+  useEffect(() => setZoom(false), [modal, selected]);
   // Filters the playlists in the Add to playlists dialog.
   const [find, setFind] = useState("");
   useEffect(() => setFind(""), [modal]);
@@ -519,6 +523,7 @@ export default function Player({ phone = false }) {
   function back() {
     if (ask) finish();
     else if (picker) setPicker(false);
+    else if (zoom) setZoom(false);
     else if (modal) M("");
     else if (page) go(tab);
     else if (tab !== 6) go(6);
@@ -526,7 +531,7 @@ export default function Player({ phone = false }) {
   }
   useEffect(() => {
     (window as any).backMusic = back;
-  }, [page, tab, modal, ask, picker]);
+  }, [page, tab, modal, ask, picker, zoom]);
   const prefs = db?.settings || {};
   const all = useMemo(
     () =>
@@ -1596,7 +1601,10 @@ export default function Player({ phone = false }) {
         <div className="shade" onClick={() => M("")}>
           <section
             key={modal}
-            className={"dialog" + (modal === "Playlists" ? " searchable" : "")}
+            className={
+              "dialog" +
+              (modal === "Playlists" ? " searchable" : modal === "Song info" ? " info-dialog" : "")
+            }
             // Keep the opening height while filtering, so the dialog does not jump around.
             ref={(el) => {
               if (el && modal === "Playlists" && !el.style.minHeight)
@@ -1619,7 +1627,7 @@ export default function Player({ phone = false }) {
                   <Check />
                 </button>
               </header>
-            ) : (
+            ) : modal === "Song info" ? null : (
               <header>
                 <b>{modal === "Song" ? t?.title : modal}</b>
                 {btn(X, "Close", () => M(""))}
@@ -1976,15 +1984,36 @@ export default function Player({ phone = false }) {
               </form>
             )}
             {modal === "Song info" && t && (
-              <>
-                <p>{db.counts[selected] || 0} plays</p>
-                {[...fields, "path", "mime_type"].map((k) => (
-                  <p key={k}>
-                    <small>{k}</small>
-                    {t[k]}
-                  </p>
-                ))}
-              </>
+              <SongInfo
+                t={t}
+                plays={db.counts[selected] || 0}
+                lastPlayed={db.recent[selected]}
+                cover={artUrl(selected, t, true)}
+                zoom={zoom}
+                setZoom={setZoom}
+                open={(link) => {
+                  // Open the same pages the library builds, splitting artists and genres alike.
+                  const first = (k: string) =>
+                    (t[k] || "")
+                      .split(
+                        new RegExp("[" + (prefs.split || ";").replace(/[\\\]\-^]/g, "\\$&") + "]"),
+                      )[0]
+                      .trim() || "Unknown";
+                  if (link === "folder") go(5, t.folder);
+                  else if (link === "album") go(2, t.album?.trim() || "Unknown");
+                  else if (link === "genre") go(4, first("genre"));
+                  else {
+                    F(link);
+                    go(3, first(link));
+                  }
+                }}
+                edit={() => {
+                  setCover(undefined);
+                  setPicker(false);
+                  M("Edit tags");
+                }}
+                close={() => M("")}
+              />
             )}
             {modal === "Edit tags" && t && (
               <form

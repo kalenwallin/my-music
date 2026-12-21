@@ -619,6 +619,10 @@ class Music:Service(){
          }.getOrNull()?:return fail(Response.Status.NOT_FOUND)
          return newFixedLengthResponse(Response.Status.OK,"image/jpeg",data.inputStream(),data.size.toLong()).apply{addHeader("Cache-Control","no-store")}
        }
+       if(path.startsWith("info/")){
+         val file=files[key]?:return fail(Response.Status.NOT_FOUND)
+         return newFixedLengthResponse(Response.Status.OK,"application/json; charset=utf-8",songDetails(file).toString()).apply{addHeader("Cache-Control","no-store")}
+       }
        if(path.startsWith("write/")){
          if(s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)
          s.parseBody(HashMap())

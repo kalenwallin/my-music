@@ -588,6 +588,123 @@ em {
 .dialog .row svg {
   color: var(--muted);
 }
+/* Song info, laid out like Musicolet's: bold labels over values in sections, with
+   Edit tags and Done pinned to the bottom. */
+.dialog.info-dialog {
+  padding-bottom: 0;
+}
+.dialog header.info-title {
+  border-bottom: none;
+  padding: 18px 22px 12px;
+  gap: 18px;
+}
+.info-title b {
+  font-size: 21px;
+  font-weight: 400;
+}
+.info-title svg {
+  width: 26px;
+  height: 26px;
+}
+.song-info {
+  margin: 0;
+  padding: 4px 22px 4px;
+}
+.song-info div {
+  margin-bottom: 15px;
+}
+.song-info dt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.song-info dd {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.song-info dt button {
+  padding: 2px;
+  margin: -2px 0;
+  min-height: 0;
+  color: var(--accent);
+}
+.song-info dt button svg {
+  width: 16px;
+  height: 16px;
+}
+.song-info hr {
+  border: none;
+  border-top: 2px solid var(--line);
+  margin: 4px 0 19px;
+}
+.song-info .file {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.song-info .file .art {
+  width: 88px;
+  padding: 0;
+  min-height: 0;
+  border-radius: 3px;
+  cursor: zoom-in;
+}
+.song-info .file .art:disabled {
+  cursor: default;
+}
+.song-info .file .art .zoom {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+  filter: drop-shadow(0 0 2px #000c);
+}
+.song-info .file div {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-top: 2px;
+}
+.dialog-buttons {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 10px 10px;
+  background: inherit;
+}
+.dialog-buttons button {
+  padding: 10px 12px;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.art-view {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: #000e;
+  cursor: zoom-out;
+}
+.art-view img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
 p,
 label {
   display: block;

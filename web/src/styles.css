@@ -1075,6 +1075,11 @@ output {
     margin: auto;
     background: none;
   }
+  /* The pane lays Now playing out at the full view's size: the same 630px column, centred when
+     the pane is wider. The percentage is of the pane's width. */
+  .resizable > .player {
+    padding-inline: max(12px, calc(50% - 303px));
+  }
   article:has(> .player) + .right {
     display: none;
   }
@@ -1168,11 +1173,6 @@ output {
     width: 90%;
   }
 }
-@media (min-width: 931px) and (min-height: 541px) {
-  .resizable .cover {
-    width: min(93%, calc(100dvh - 300px));
-  }
-}
 @media (max-width: 450px) {
   .controls {
     flex: 1;
@@ -1259,16 +1259,16 @@ article > .player .art,
   border-radius: 0;
   box-shadow: none;
 }
-:is(.phone, article) .details b {
+:is(.phone, article, .resizable) .details b {
   font: 700 18px/24px sans-serif;
   margin: 0;
 }
-:is(.phone, article) .details button {
+:is(.phone, article, .resizable) .details button {
   font: 400 14px/24px sans-serif;
   padding: 0;
   color: var(--muted);
 }
-:is(.phone, article) .details button:last-child {
+:is(.phone, article, .resizable) .details button:last-child {
   line-height: 21px;
   min-height: 21px;
   letter-spacing: -0.1px;
@@ -1311,26 +1311,26 @@ article > .player .art,
   width: 20px;
   height: 20px;
 }
-:is(.phone, article) .progress {
+:is(.phone, article, .resizable) .progress {
   gap: 0;
   margin: 0;
   color: var(--fg);
   font-size: 13px;
 }
-:is(.phone, article) .progress span {
+:is(.phone, article, .resizable) .progress span {
   width: 13%;
   text-align: center;
 }
-:is(.phone, article) .progress input {
+:is(.phone, article, .resizable) .progress input {
   height: 42px;
   margin: 0 1.5%;
   touch-action: none;
 }
 @media (min-height: 541px) {
-  main:not(.phone) article > .player {
+  main:not(.phone) :is(article, .resizable) > .player {
     padding-bottom: 24px;
   }
-  main:not(.phone) article .progress {
+  main:not(.phone) :is(article, .resizable) .progress {
     margin: 4px 0 10px;
   }
 }

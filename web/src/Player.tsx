@@ -1082,7 +1082,7 @@ export default function Player({ phone = false }) {
         // Only a loaded picture opens, so a song without art shows no empty view.
         onClick={(e) => e.currentTarget.querySelector("img")?.naturalWidth && setZoom("now")}
       >
-        <Art id={s.id} large={phone || tab === 1} t={now} />
+        <Art id={s.id} large t={now} />
       </div>
       <div className="details">
         <b>{now?.title || "Choose a song"}</b>

@@ -241,7 +241,7 @@ object ReplayGain {
      * uses the file's tags where it has them instead of analyzing the audio. The result holds the
      * song's track and album gain afterwards, or skipped when there was nothing to do.
      */
-    fun calculate(service: Music, id: String, album: List<String>?, reload: Boolean, preferTags: Boolean): JSONObject {
+    fun calculate(service: Music, id: String, album: List<String>?, reload: Boolean, preferTags: Boolean, allTracks: Boolean = false): JSONObject {
         check(busy.compareAndSet(false, true)) { "ReplayGain is already being calculated." }
         try {
             val files = service.files
@@ -282,7 +282,7 @@ object ReplayGain {
                         // All songs contribute to the measurement, even when Skip protects their values.
                         if (reload || (stored(song, "album") ?: existing.album) == null)
                             set(song, "album", gain, peak)
-                        if (song != id && stored(song, "track") == null && existing.track == null)
+                        if (song != id && ((allTracks && reload) || (stored(song, "track") == null && existing.track == null)))
                             Loudness.gain(listOf(m.blocks))?.let { set(song, "track", it, m.peak) }
                     }
                 }

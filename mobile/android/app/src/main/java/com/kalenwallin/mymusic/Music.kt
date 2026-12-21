@@ -325,10 +325,26 @@ class Music:Service(){
      "seek"->{pos=c.getInt("pos").coerceAtLeast(0);queue?.put("pos",pos);if(prepared)mp!!.seekTo(pos);serial++;save()}
      "device"->{mac=c.getBoolean("mac");load()}
      "quit"->{toggle(false);main.postDelayed({stopSelf()},500)}
+     "shortcut"->{
+       val manager=getSystemService(android.content.pm.ShortcutManager::class.java)
+       val kind=c.optString("kind","album")
+       require(kind in setOf("album","artist","album_artist","composer","genre"))
+       val link=Uri.parse("mymusic://$kind").buildUpon().appendQueryParameter("name",n).build()
+       val shortcut=android.content.pm.ShortcutInfo.Builder(this,"$kind:$n")
+         .setShortLabel(n)
+         .setIcon(android.graphics.drawable.Icon.createWithResource(this,applicationInfo.icon))
+         .setIntent(Intent(Intent.ACTION_VIEW,link,this,MainActivity::class.java)).build()
+       if(!manager.isRequestPinShortcutSupported || !manager.requestPinShortcut(shortcut,null))
+         return """{"failed":"Launcher could not pin this shortcut"}"""
+     }
      "share","move","rename"->{
        val file=files.getValue(n)
        startActivity(Intent(this,FileAction::class.java).apply{
          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+         if(op=="share") c.optJSONArray("ids")?.let{items->
+           val keys=(0 until items.length()).map{items.getString(it)}.filter{it in files}
+           putExtra("songs",keys.map{it.toLong()}.toLongArray())
+         }
          putExtra("op",op);putExtra("id",n.toLong());putExtra("extension",file.extension);putExtra("value",c.optString("value"))
        })
      }
@@ -678,7 +694,7 @@ class Music:Service(){
          s.parseBody(body)
          val cmd=JSONObject(body["postData"]?:"{}")
          val album=cmd.optJSONArray("album")?.let{a->(0 until a.length()).map{a.getString(it)}}
-         val json=runCatching{ReplayGain.calculate(this@Music,key,album,cmd.optBoolean("reload"),cmd.optBoolean("tags"))}.getOrElse{
+         val json=runCatching{ReplayGain.calculate(this@Music,key,album,cmd.optBoolean("reload"),cmd.optBoolean("tags"),cmd.optBoolean("allTracks"))}.getOrElse{
            android.util.Log.w("MyMusic","ReplayGain failed",it)
            JSONObject().put("error",if(it is IllegalStateException)it.message else "Could not calculate ReplayGain.")
          }
@@ -727,7 +743,7 @@ class Music:Service(){
          "scan"->{scan();snapshot.tracks}
          else->{
            val cmd=JSONObject(body["postData"]?:"{}")
-           if(!local && cmd.optString("op") in listOf("share","move","rename"))return fail(Response.Status.FORBIDDEN)
+           if(!local && cmd.optString("op") in listOf("shortcut","share","move","rename"))return fail(Response.Status.FORBIDDEN)
            val task=FutureTask<String>{if(path=="db")db.toString() else command(cmd)}
            main.post(task);task.get()
          }

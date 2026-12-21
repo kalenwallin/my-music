@@ -1,3 +1,5 @@
+import { LibraryBrowser,type BrowserSession } from "./LibraryBrowser";
+import {categories,categoryTab,credits,type Category,albumName,groupSongs} from "./albumLibrary";
 import { playPeriods, periodCounts } from "./playPeriods";
 import { MostPlayedImage, artistRanks, makeReport } from "./MostPlayedImage";
 import { NowPlayingPane } from "./NowPlayingPane";
@@ -291,15 +293,19 @@ export default function Player({ phone = false }) {
     [s, S] = useState<any>({}),
     [offline, O] = useState(false);
   // The phone opens on Now playing when its notification launched the app.
-  const [tab, T] = useState(() => (new URLSearchParams(location.search).has("now") ? 1 : 6)),
-    [page, P] = useState(""),
+  const params=new URLSearchParams(location.search)
+  const initialKind=(Object.keys(categories) as Category[]).find(k=>params.get(k))
+  const sessions=useRef<Partial<Record<Category,BrowserSession>>>({})
+  const libraryBack=useRef<()=>boolean>(undefined)
+  const [tab,T]=useState(()=>initialKind?categoryTab(initialKind):params.has("now")?1:6),
+    [page,P]=useState(initialKind?params.get(initialKind)!:""),
     [playlistFilter, setPlaylistFilter] = useState(false),
     [query, Q] = useState(""),
     [modal, M] = useState(""),
     [selected, A] = useState(""),
     [order, R] = useState(""),
     [limit, L] = useState(100),
-    [artist, F] = useState("artist"),
+    [artist, F] = useState<string>(initialKind && initialKind in credits?initialKind:"artist"),
     [msg, N] = useState("");
   // A queue opened on the Queues tab without playing it; "" shows the playing queue.
   const [viewing, V] = useState("");
@@ -487,6 +493,41 @@ export default function Player({ phone = false }) {
       setGaining(false);
     }
   }
+  const [working,setWorking] = useState("");
+  async function albumBatch(ids:string[],patch?:Record<string,string>,reload=false) {
+    if (working || !ids.length) return;
+    if (patch && !await approve("Apply these tags to "+ids.length+" songs and request file updates?", "Save")) return;
+    let written = 0;
+    try {
+      if (!patch) {
+        const releases=groupSongs(ids.map(id=>map.get(id)!).filter(Boolean),albumName)
+        let index=0
+        for(const tracks of releases.values()){
+          setWorking("Reading ReplayGain · album "+(++index)+" of "+releases.size)
+          const album=tracks.map(t=>t.id)
+          for(const id of reload?album.slice(0,1):album){
+            const result=await api("gain/"+id,{album,reload,tags:!reload,allTracks:true})
+            if(result.error)return notice(result.error)
+          }
+        }
+        await send();
+        notice("ReplayGain processed for "+ids.length+" songs");
+        return;
+      }
+      for (const [index,id] of ids.entries()) {
+        setWorking("Saving tags · "+(index+1)+" of "+ids.length);
+        if(!await send("tags",{name:id,value:{...db.tags[id],...patch}})) return;
+        const r=await api("write/"+id,{});
+        if(r.written)written++;
+        await send();
+      }
+      notice("Tags saved in MyMusic. Updated "+written+" of "+ids.length+" files.");
+    } catch {
+      notice("Could not finish. Check the phone connection.");
+    } finally {
+      setWorking("");
+    }
+  }
   async function returnFromCutter(replacedId = "") {
     // The queue or output may have changed on the other device during editing.
     const current = await send();
@@ -587,7 +628,7 @@ export default function Player({ phone = false }) {
     B(false);
     setPlaylistFilter(false);
     T(i);
-    P(p);
+    P(i === 2 && p ? p.trim() || "Unknown" : p);
     V("");
     Q("");
     R("");
@@ -597,12 +638,14 @@ export default function Player({ phone = false }) {
   }
   const folderBack = useRef<() => boolean>(undefined);
   function back() {
+    if (working) return;
     if (ask) finish();
     else if (picker) setPicker(false);
     else if (zoom) setZoom("");
     else if (modal === "Excluded folders" && folderBack.current?.()) return;
     else if (modal === "Read/Calculate RG") M("Song info");
     else if (modal) M("");
+    else if (tab>=2 && tab<=4 && libraryBack.current?.()) return;
     else if (page) go(tab);
     else if (tab !== 6) go(6);
     else (window as any).ReactNativeWebView?.postMessage("exit");
@@ -615,11 +658,21 @@ export default function Player({ phone = false }) {
     go(1);
   }
   useEffect(() => {
+    (window as any).showCategory = (kind:Category,name:string) => {
+      if (ask) finish();
+      setPicker(false);
+      setZoom("");
+      if(kind in credits) F(kind);
+      go(categoryTab(kind),name);
+    };
     (window as any).backMusic = back;
     (window as any).showNowPlaying = showNowPlaying;
-  }, [page, tab, modal, ask, picker, zoom]);
+  }, [page, tab, modal, ask, picker, zoom, working]);
   const prefs = db?.settings || {};
-  const splitNames = useMemo(() => nameSplitter(prefs.split || ";"), [prefs.split]);
+  const splitNames = useMemo(() => {
+    const split=nameSplitter(prefs.split || ";")
+    return (name?:string)=>split(name?.trim()||"<unknown>")
+  }, [prefs.split]);
   const accent = prefs.accent || "#65ffac";
   const excluded: string[] = prefs.excluded || [];
   // The phone's scan already leaves out excluded folders. Filtering here too hides a folder as
@@ -641,20 +694,17 @@ export default function Player({ phone = false }) {
     shown = viewing in queues ? viewing : s.active in queues ? s.active : names[0],
     viewed = queues[shown],
     fav = lists.Favorites || [];
-  const group = ["", "", "album", artist, "genre", "folder"][tab];
-  const groups = useMemo(() => {
-    const out = new Map<string, string[]>();
-    if (group)
-      for (const t of all) {
-        const keys =
-          tab === 3 || tab === 4 ? splitNames(t[group]) : [t[group]?.trim() || "Unknown"];
-        for (const n of keys) {
-          if (!out.has(n)) out.set(n, []);
-          out.get(n)!.push(t.id);
-        }
-      }
-    return out;
-  }, [all, group, splitNames]);
+  const kind:Category|undefined=tab===2?"album":tab===3?artist as Category:tab===4?"genre":undefined;
+  const group=tab===5?"folder":"";
+  const groups=useMemo(()=>{
+    const out=new Map<string,string[]>()
+    if(group)for(const t of all){
+      const n=t.folder?.trim()||"Unknown"
+      if(!out.has(n))out.set(n,[])
+      out.get(n)!.push(t.id)
+    }
+    return out
+  },[all,group])
   const source = page || tabs[tab],
     title = tab === 0 ? shown || "Queues" : source;
   const branches = useMemo(() => {
@@ -728,7 +778,7 @@ export default function Player({ phone = false }) {
     );
   const t = map.get(selected),
     ids = rows.map((x) => x.id);
-  const current = tab === 0 ? viewed?.ids : lists[page];
+  const current = tab === 0 ? viewed?.ids : tab === 6 ? lists[page] : undefined;
   const positions: string[] =
     favoritesOnly && current ? current.filter((id: string) => favorites.has(id)) : current || [];
   // An inactive queue marks the song it will resume from rather than the one playing.
@@ -1036,10 +1086,10 @@ export default function Player({ phone = false }) {
       </div>
       <div className="details">
         <b>{now?.title || "Choose a song"}</b>
-        <button onClick={() => now && browse(s.id, artist)}>
+        <button onClick={() => now && browse(s.id, "artist")}>
           {now?.artist || "Browse your library"}
         </button>
-        <button onClick={() => now && go(2, now.album)}>{now?.album}</button>
+        <button onClick={() => now && go(2, now.album || "Unknown")}>{now?.album}</button>
       </div>
       {now && (
         <div className="actions">
@@ -1126,7 +1176,10 @@ export default function Player({ phone = false }) {
             title={tabs[i]}
             aria-label={tabs[i]}
             className={i === tab ? "active" : ""}
-            onClick={() => go(i)}
+            onClick={() => {
+              const target=i===2?"album":i===3?artist as Category:i===4?"genre":undefined
+              go(i,target&&i!==tab?sessions.current[target]?.page:"")
+            }}
           >
             <Icon />
             <span>{tabs[i]}</span>
@@ -1174,17 +1227,10 @@ export default function Player({ phone = false }) {
           ) : (
             <p>Play a song to start a queue.</p>
           ))}
-        {tab !== 1 && tab !== 0 && (
+        {tab !== 1 && tab !== 0 && !kind && (
           <header>
             {page && btn(ArrowLeft, "Back", back)}
             <b>{title}</b>
-            {tab === 3 && !page && (
-              <select value={artist} onChange={(e) => F(e.target.value)}>
-                {["artist", "album_artist", "composer"].map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
-              </select>
-            )}
             {browsing && <small>{rows.length} songs</small>}
             {device}
             {browsing && btn(Shuffle, "Shuffle all", () => play("", true))}
@@ -1212,7 +1258,12 @@ export default function Player({ phone = false }) {
             </div>
           </>
         )}
-        {tab === 1 ? (
+        {kind ? (
+          <LibraryBrowser sessions={sessions} key={kind} kind={kind} switchArtist={F} reserved={smart} all={all} db={db} split={splitNames} page={page} open={P}
+            backRef={libraryBack} Art={Art} phone={phone} device={device} current={s.id}
+            active={s.active} menu={(id,m)=>{setCover(undefined);menu(id,m)}}
+            send={send} prompt={prompt} notice={notice} random={random} batch={albumBatch}/>
+        ) : tab === 1 ? (
           player
         ) : (
           <div
@@ -1275,7 +1326,7 @@ export default function Player({ phone = false }) {
               </>
             )}
             {group && !page && !(tab === 5 && hierarchy) && (
-              <div className={tab === 2 ? "grid" : ""}>
+              <div>
                 {[...groups.keys()]
                   .filter(filter)
                   .sort(sort)
@@ -1552,7 +1603,7 @@ export default function Player({ phone = false }) {
             )}
           </div>
         )}
-        {tab !== 1 && tab !== 8 && (
+        {tab !== 1 && tab !== 8 && !kind && (
           <footer>
             <Search />
             <input
@@ -1589,7 +1640,7 @@ export default function Player({ phone = false }) {
             )}
           </footer>
         )}
-        {tab !== 1 && now && (
+        {tab !== 1 && !kind && now && (
           <div className="mini">
             <button className="row" onClick={() => go(1)}>
               <Art id={s.id} t={now} />
@@ -1661,6 +1712,7 @@ export default function Player({ phone = false }) {
           </section>
         </div>
       )}
+      {working && <div className="shade"><section className="dialog"><p>{working}</p></section></div>}
       {ask && (
         <div className="shade" style={{ zIndex: 10 }}>
           <form
@@ -1954,7 +2006,7 @@ export default function Player({ phone = false }) {
                   </>
                 )}
                 {line(Info, "Song info", () => M("Song info"))}
-                {line(Disc3, "Go to album", () => go(2, t.album))}
+                {line(Disc3, "Go to album", () => go(2, t.album || "Unknown"))}
                 {line(Folder, "Go to folder", () => go(5, t.folder))}
                 {line(FolderX, "Exclude folder from library", async () => {
                   M("");

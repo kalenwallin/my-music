@@ -15,9 +15,18 @@ class FileAction:Activity(){
         if(savedInstanceState!=null)return
         request?.let { if (!Replacement.active(it)) { finish(); return } }
         if(intent.getStringExtra("op")=="share"){
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{
-                type=contentResolver.getType(uri)?:"audio/*"
-                putExtra(Intent.EXTRA_STREAM,uri)
+            val songs=intent.getLongArrayExtra("songs")
+            val multiple=songs!=null && songs.size>1
+            startActivity(Intent.createChooser(Intent(if(multiple) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND).apply{
+                if(multiple){
+                    type="audio/*"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM,songs!!.mapTo(ArrayList<android.net.Uri>()){
+                        ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,it)
+                    })
+                }else{
+                    type=contentResolver.getType(uri)?:"audio/*"
+                    putExtra(Intent.EXTRA_STREAM,uri)
+                }
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             },"Share audio"))
             finish()

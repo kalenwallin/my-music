@@ -88,13 +88,28 @@ function Library() {
   // over whatever shows, the audio cutter included, when the app was already open.
   const [source, setSource] = useState<{ uri: string }>();
   useEffect(() => {
-    const load = (now: boolean) =>
-      setSource({ uri: `${uri}?top=${top}&bottom=${bottom}${now ? "&now" : ""}` });
-    Linking.getInitialURL().then(
-      (url) => load(url === nowPlaying),
-      () => load(false),
-    );
+    function shortcut(url?: string | null) {
+      const match = /^mymusic:\/\/(album|artist|album_artist|composer|genre)\?name=([^&]+)/.exec(url || "");
+      if (!match) return;
+      try {
+        return { kind: match[1], name: decodeURIComponent(match[2]) };
+      } catch {
+        return;
+      }
+    }
+    const load = (url?: string | null) => {
+      const link = shortcut(url);
+      const target = link ? "&" + link.kind + "=" + encodeURIComponent(link.name) : url === nowPlaying ? "&now" : "";
+      setSource({ uri: `${uri}?top=${top}&bottom=${bottom}${target}` });
+    };
+    Linking.getInitialURL().then(load, () => load());
     const sub = Linking.addEventListener("url", ({ url }) => {
+      const link = shortcut(url);
+      if (link) {
+        cutter.current?.back();
+        ref.current?.injectJavaScript(`window.showCategory?.("${link.kind}",${JSON.stringify(link.name)});true;`);
+        return;
+      }
       if (url !== nowPlaying) return;
       cutter.current?.back();
       ref.current?.injectJavaScript("window.showNowPlaying?.();true;");

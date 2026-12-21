@@ -1305,7 +1305,7 @@ export default function Player({ phone = false }) {
           </div>
         )}
         {tab !== 1 && tab !== 8 && (
-          <footer className={tab === 0 ? "queue-search" : ""}>
+          <footer>
             <Search />
             <input
               placeholder={tab === 0 ? "Search in this queue…" : "Search " + title.toLowerCase() + "…"}

@@ -811,11 +811,6 @@ output {
     border-bottom: 1px solid var(--line);
     padding-left: 24px;
   }
-  /* The queue keeps its picker on top, so its search sits under the songs. */
-  footer.queue-search {
-    order: 0;
-    border-bottom: none;
-  }
 }
 @media (max-width: 930px) {
   main {

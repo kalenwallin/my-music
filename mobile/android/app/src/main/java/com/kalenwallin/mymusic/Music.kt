@@ -16,14 +16,32 @@ import java.util.concurrent.ConcurrentHashMap
 
 class Music:Service(){
  val main=Handler(Looper.getMainLooper())
- val files=ConcurrentHashMap<String,File>()
+ private data class LibrarySnapshot(
+   val files:Map<String,File>, val info:Map<String,JSONObject>, val tracks:String, val revision:Long
+ )
+ @Volatile private var snapshot=LibrarySnapshot(emptyMap(),emptyMap(),"[]",System.currentTimeMillis())
+ val files get()=snapshot.files
  val library=MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
  val card by lazy{NowPlaying(this)}
- val info=ConcurrentHashMap<String,JSONObject>()
+ val info get()=snapshot.info
  // Artwork edits: "none" hides the art, any other mark versions a picture in filesDir/artwork.
  val covers=ConcurrentHashMap<String,String>()
- @Volatile var libraryRevision=0L
- var tracks="[]"
+ @Volatile private var libraryReady=false
+ private val scanner=java.util.concurrent.Executors.newSingleThreadExecutor()
+ private val refresh=Runnable {
+   scanner.execute {
+     runCatching { scan() }.onFailure { android.util.Log.w("MyMusic","Automatic scan failed",it) }
+   }
+ }
+ private fun scheduleScan(){
+   main.removeCallbacks(refresh)
+   main.postDelayed(refresh,750)
+ }
+ private val observer=object:android.database.ContentObserver(main){
+   override fun onChange(selfChange:Boolean){
+     if(libraryReady && settings.optBoolean("scanOnChange",true))scheduleScan()
+   }
+ }
  lateinit var db:JSONObject
  lateinit var disk:AtomicFile
  val writer=java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -41,6 +59,30 @@ class Music:Service(){
  val ids get()=queue?.getJSONArray("ids")?:JSONArray()
  val index get()=queue?.optInt("index")?:0
  val id get()=ids.optString(index)
+ fun playbackOrder(q:JSONObject?=queue):PlaybackOrder{
+   val tracks=q?.optJSONArray("ids")?:JSONArray()
+   val favorites=if(q?.optBoolean("favoritesOnly")==true){
+     val list=db.getJSONObject("lists").optJSONArray("Favorites")?:JSONArray()
+     (0 until list.length()).mapTo(HashSet()){list.optString(it)}
+   }else null
+   return PlaybackOrder(tracks.length(),q?.optInt("index")?:0){favorites==null||tracks.optString(it) in favorites}
+ }
+ // Reconcile after filtering, changing Favorites or editing a queue. Never restart a retained song.
+ fun reconcile(q:JSONObject?):Boolean{
+   if(q==null)return false
+   val target=playbackOrder(q).at()
+   if(target==q.optInt("index"))return false
+   q.put("index",target).put("pos",0)
+   if(q===queue)pos=0
+   return true
+ }
+ fun favoritesChanged(){
+   val qs=db.getJSONObject("queues")
+   for(k in qs.keys()){
+     val q=qs.getJSONObject(k)
+     if(q.optBoolean("favoritesOnly") && reconcile(q) && q===queue)load()
+   }
+ }
  var lastBackup=""
  fun backup(data:String){
    val today=java.time.LocalDate.now().toString()
@@ -75,10 +117,12 @@ class Music:Service(){
      try{out.write(data.toByteArray());disk.finishWrite(out);runCatching{backup(data)}}catch(e:Exception){disk.failWrite(out)}
    }
  }
- @Synchronized fun scan(){
+ @Synchronized fun scan(forceRefresh:Boolean=false){
+   val files=HashMap<String,File>()
+   val info=HashMap<String,JSONObject>()
    val list=JSONArray()
    val fields=arrayOf("_id","_data","title","artist","album","album_artist","composer","genre","year","track","duration","date_added","mime_type","date_modified")
-   contentResolver.query(library,fields,null,null,"title COLLATE NOCASE")!!.use{c->
+   contentResolver.query(library,fields,null,null,"title COLLATE NOCASE, _id")!!.use{c->
      while(c.moveToNext()){
        val f=File(c.getString(1))
        val key=c.getString(0)
@@ -89,7 +133,11 @@ class Music:Service(){
        list.put(row)
      }
    }
-   tracks=list.toString()
+   val tracks=list.toString()
+   if(forceRefresh || tracks!=snapshot.tracks){
+     snapshot=LibrarySnapshot(files,info,tracks,snapshot.revision+1)
+     if(libraryReady)main.post{report()}
+   }
  }
  fun importData(){
    disk=AtomicFile(File(filesDir,"state.json"))
@@ -151,7 +199,7 @@ class Music:Service(){
          p.setVolume(gain*ratio,gain*ratio)
          tail?.setVolume(previousGain*(1-ratio),previousGain*(1-ratio))
          if(ratio>=1f){tail?.release();tail=null}
-       }else if(fade>0 && remaining in 200..fade && p.duration>2*fade && settings.optString("repeat")!="Pause" && (index+1<ids.length()||settings.optString("repeat") in listOf("All","One"))){
+       }else if(fade>0 && remaining in 200..fade && p.duration>2*fade && settings.optString("repeat")!="Pause" && (playbackOrder().at(1)>=0||settings.optString("repeat") in listOf("All","One"))){
          p.setOnCompletionListener(null)
          previousGain=gain;tail=p;mp=null;prepared=false;blending=true
          step(1,true)
@@ -165,6 +213,8 @@ class Music:Service(){
  val preview=CutterPreview(this)
  fun load(){
    preview.stop()
+   reconcile(queue)
+   if(id.isEmpty())playing=false
    release();serial++;error=""
    report()
    if(mac||id.isEmpty())interrupted=false
@@ -211,10 +261,11 @@ class Music:Service(){
      db.getJSONObject("recent").put(id,System.currentTimeMillis())
      version++
    }
-   val size=ids.length()
-   val next=if(end&&repeat=="One")index else index+delta
-   playing=!(end&&(repeat=="Pause"||(next>=size&&repeat!="All")))
-   queue!!.put("index",(next+size)%size).put("pos",0)
+   val order=playbackOrder()
+   val offset=if(end&&repeat=="One")0 else delta
+   val next=order.at(offset,wrap=true)
+   playing=next>=0 && !(end&&(repeat=="Pause"||(order.at(offset)<0&&repeat!="All")))
+   queue!!.put("index",next).put("pos",0)
    pos=0;load();save()
  }
  fun command(c:JSONObject):String{
@@ -276,7 +327,14 @@ class Music:Service(){
            for(k in listOf("lists","counts","queues","tags","settings","recent"))data.getJSONObject(k)
            playing=false;release();db=data;indexCovers();pos=queue?.optInt("pos")?:0;load()
          }
-         "list"->{if(c.has("old"))lists.remove(c.getString("old"));if(c.has("ids"))lists.put(n,c.getJSONArray("ids"))else lists.remove(n)}
+         "list"->{if(c.has("old"))lists.remove(c.getString("old"));if(c.has("ids"))lists.put(n,c.getJSONArray("ids"))else lists.remove(n)
+           if(n=="Favorites"||c.optString("old")=="Favorites")favoritesChanged()
+         }
+         "filter-queue"->qs.optJSONObject(n)?.let{q->
+           q.put("favoritesOnly",c.getBoolean("favoritesOnly"))
+           val changed=reconcile(q)
+           if(n==name && (changed || tail!=null))load()
+         }
          "tags"->{
            val value=c.getJSONObject("value")
            val file=artworkFile(n)
@@ -334,7 +392,15 @@ class Music:Service(){
          }
          "queue"->{
            if(!qs.has(n)&&qs.length()>=20)return """{"limit":true}"""
-           if(c.has("ids"))qs.put(n,JSONObject().put("ids",c.getJSONArray("ids")).put("index",c.optInt("index")).put("pos",c.optInt("pos")))
+           if(c.has("ids")){
+             val old=qs.optJSONObject(n)
+             val filtered=c.optBoolean("favoritesOnly",old?.optBoolean("favoritesOnly")?:false)
+             val q=JSONObject().put("ids",c.getJSONArray("ids")).put("index",c.optInt("index"))
+               .put("pos",if(n==name&&c.optBoolean("background"))pos else c.optInt("pos"))
+               .put("favoritesOnly",filtered)
+             qs.put(n,q)
+             if(reconcile(q)&&n==name&&c.optBoolean("background"))load()
+           }
            if(!c.optBoolean("background")){
              db.put("active",n)
              pos=queue!!.optInt("pos")
@@ -346,13 +412,16 @@ class Music:Service(){
        version++;save();card.update()
      }
    }
-   return JSONObject().put("libraryRevision",libraryRevision).put("id",id).put("index",index).put("active",name).put("playing",playing).put("pos",pos).put("mac",mac).put("serial",serial).put("version",version).put("error",error).put("volume",audio.getStreamVolume(3)).put("max",audio.getStreamMaxVolume(3)).toString()
+   return JSONObject().put("libraryRevision",snapshot.revision).put("id",id).put("index",index).put("active",name).put("playing",playing).put("pos",pos).put("mac",mac).put("serial",serial).put("version",version).put("error",error).put("volume",audio.getStreamVolume(3)).put("max",audio.getStreamMaxVolume(3)).toString()
  }
  fun isFavorite():Boolean{
    val list=db.getJSONObject("lists").optJSONArray("Favorites")?:return false
    return (0 until list.length()).any{list.optString(it)==id}
  }
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
+   // MainActivity starts the service on every resume. The first API request
+   // already loads the library after Android grants audio access.
+   if(intent?.action==null && libraryReady && settings.optBoolean("scanOnOpen",true))scheduleScan()
    val op=intent?.action?:return START_NOT_STICKY
    if(!::db.isInitialized)return START_NOT_STICKY
    when(op){
@@ -362,6 +431,7 @@ class Music:Service(){
        val favorites=lists.optJSONArray("Favorites")?:JSONArray().also{lists.put("Favorites",it)}
        val i=(0 until favorites.length()).firstOrNull{favorites.optString(it)==id}
        if(i==null)favorites.put(id) else favorites.remove(i)
+       favoritesChanged()
        version++;save();card.update()
      }
      "rewind","forward"->if(id.isNotEmpty()){
@@ -393,11 +463,17 @@ class Music:Service(){
    registerReceiver(noisy,IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
    startForeground(34,card.build("MyMusic","Choose a song","",false,false))
    main.post(monitor)
+   contentResolver.registerContentObserver(library,true,observer)
    server=Server();server.start(20000,false)
  }
- override fun onDestroy(){preview.stop();card.close();main.removeCallbacks(monitor);server.stop();unregisterReceiver(noisy);session.release();release();audio.abandonAudioFocus(focus);super.onDestroy()}
+ override fun onDestroy(){
+   libraryReady=false
+   contentResolver.unregisterContentObserver(observer)
+   main.removeCallbacks(refresh)
+   scanner.shutdownNow()
+   preview.stop();card.close();main.removeCallbacks(monitor);server.stop();unregisterReceiver(noisy);session.release();release();audio.abandonAudioFocus(focus);super.onDestroy()}
  @Synchronized fun initLibrary(){
-   if(!::db.isInitialized){scan();importData();main.post{report()}}
+   if(!libraryReady){scan();importData();libraryReady=true;main.post{report()}}
  }
  val localKey by lazy{assets.open("localKey.key").bufferedReader().readText()}
  val pairedMac by lazy{assets.open("pairedMac.key").bufferedReader().readText().trim()}
@@ -413,7 +489,7 @@ class Music:Service(){
          val asset=s.uri.substringAfterLast('/').ifEmpty{"index.html"}
          return newFixedLengthResponse(Response.Status.OK,when(asset){"index.html"->"text/html";"player.css"->"text/css";else->"application/javascript"},assets.open(asset).bufferedReader().readText())
        }
-       initLibrary()
+       if(!libraryReady)initLibrary()
        val key=path.substringAfter("/")
        val fullCover=path.startsWith("cover/")
        if(fullCover||path.startsWith("art/")||path.startsWith("audio/")){
@@ -507,8 +583,8 @@ class Music:Service(){
            val task=FutureTask<String>{preview.request(cmd,pcm)}
            main.post(task);task.get()
          }
-         "tracks"->tracks
-         "scan"->{scan();tracks}
+         "tracks"->snapshot.tracks
+         "scan"->{scan();snapshot.tracks}
          else->{
            val cmd=JSONObject(body["postData"]?:"{}")
            if(!local && cmd.optString("op") in listOf("share","move","rename"))return fail(Response.Status.FORBIDDEN)

@@ -156,8 +156,7 @@ object Replacement {
                 authorize(service,uri,source.name)
                 commit(service,uri,source,edited,digest,expected,changed)
                 MediaScannerConnection.scanFile(service,arrayOf(source.path),null) { _, _ ->
-                    service.scan()
-                    service.libraryRevision++
+                    service.scan(forceRefresh=true)
                 }
             } finally { edited.delete() }
         } finally { releaseGrant(); busy.set(false) }
@@ -213,8 +212,7 @@ object Replacement {
                     commit(service,uri,source,edited,edited.hash(),expected,changed)
                 } finally { if (paused) service.main.post { service.load() } }
                 MediaScannerConnection.scanFile(service,arrayOf(source.path),null) { _, _ ->
-                    service.scan()
-                    service.libraryRevision++
+                    service.scan(forceRefresh=true)
                     forget(service,id,snapshot)
                 }
                 return true

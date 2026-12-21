@@ -23,6 +23,7 @@ import {
   Repeat1,
   Play,
   Pause,
+  SkipBack,
   SkipForward,
   Monitor,
   Smartphone,
@@ -283,6 +284,7 @@ export default function Player({ phone = false }) {
     [offline, O] = useState(false);
   const [tab, T] = useState(6),
     [page, P] = useState(""),
+    [playlistFilter, setPlaylistFilter] = useState(false),
     [query, Q] = useState(""),
     [modal, M] = useState(""),
     [selected, A] = useState(""),
@@ -436,7 +438,6 @@ export default function Player({ phone = false }) {
       }
       const nextDb = x.version !== rev.current ? await api("db") : undefined;
       const rescanned =
-        last.current.libraryRevision !== undefined &&
         x.libraryRevision !== last.current.libraryRevision;
       const nextTracks = rescanned ? await api("tracks") : undefined;
       // Apply both together: a tag edit written to its file leaves the database as the
@@ -465,15 +466,12 @@ export default function Player({ phone = false }) {
       ready = false;
     async function tick() {
       try {
-        if (!ready) {
-          setTracks(await api("tracks"));
-          ready = true;
-        }
         const a = audio.current,
           x = last.current;
         if (a && x.mac && x.playing && loaded.current === x.serial && !a.paused)
           await send("sync", { pos: Math.floor(a.currentTime * 1000), serial: x.serial });
         else await send();
+        ready = last.current.libraryRevision !== undefined;
       } catch {
         O(true);
       }
@@ -505,6 +503,7 @@ export default function Player({ phone = false }) {
   function go(i: number, p = "") {
     H(0);
     B(false);
+    setPlaylistFilter(false);
     T(i);
     P(p);
     V("");
@@ -591,7 +590,11 @@ export default function Player({ phone = false }) {
           out[i] = (out[i] || 0) + v;
     return out;
   }, [db, period]);
-  const rows = useMemo(() => {
+  const filterQueue =
+    tab === 0 ? viewed : tab === 6 && page && page !== "Favorites" ? queues[page] : undefined;
+  const favoritesOnly = filterQueue ? !!filterQueue.favoritesOnly : tab === 6 && playlistFilter;
+  const favorites = useMemo(() => new Set(fav), [fav]);
+  const unfiltered = useMemo(() => {
     const search = query.toLowerCase().trim();
     let a: Track[] = [];
     if (tab === 0) a = (viewed?.ids || []).map((i: string) => map.get(i)).filter(Boolean);
@@ -616,6 +619,10 @@ export default function Player({ phone = false }) {
       );
     return a;
   }, [all, tab, page, order, groups, query, viewed, plays]);
+  const rows = useMemo(
+    () => (favoritesOnly ? unfiltered.filter((track) => favorites.has(track.id)) : unfiltered),
+    [unfiltered, favoritesOnly, favorites],
+  );
   const gradient =
     tab === 1 && menuGradient === "Never"
       ? "player"
@@ -636,13 +643,31 @@ export default function Player({ phone = false }) {
   const t = map.get(selected),
     ids = rows.map((x) => x.id);
   const current = tab === 0 ? viewed?.ids : lists[page];
+  const positions: string[] =
+    favoritesOnly && current ? current.filter((id: string) => favorites.has(id)) : current || [];
   // An inactive queue marks the song it will resume from rather than the one playing.
   const mark = tab === 0 && shown !== s.active ? viewed?.ids[viewed.index || 0] : s.id;
   function play(id: string, shuffle = false) {
     M("");
-    const data = shuffle ? random(unique(ids)) : unique(tab === 0 && !order ? viewed.ids : ids);
-    if (!data.length) return;
-    send("queue", { name: title, ids: data, index: shuffle ? 0 : Math.max(0, data.indexOf(id)) });
+    if (!ids.length) return;
+    const full = tab === 0 && (!order || favoritesOnly) ? viewed.ids : unfiltered.map((t) => t.id);
+    const data = unique(full);
+    const visible = unique(ids);
+    const tracks = shuffle ? replaceSlots(data, visible, random(visible)) : data;
+    send("queue", {
+      name: title,
+      ids: tracks,
+      favoritesOnly,
+      index: shuffle
+        ? tracks.findIndex((i) => !favoritesOnly || favorites.has(i))
+        : tracks.indexOf(id),
+    });
+  }
+  // Replace only the slots occupied by the visible tracks, preserving hidden positions.
+  function replaceSlots(full: string[], visible: string[], reordered: string[]) {
+    const slots = new Set(visible);
+    let next = 0;
+    return full.map((id) => (slots.has(id) ? reordered[next++] : id));
   }
   function edit(name: string, ids: string[]) {
     D({ ...db, lists: { ...lists, [name]: ids } });
@@ -684,10 +709,16 @@ export default function Player({ phone = false }) {
     const q = queues[name];
     if (!q?.ids.length || !(await approve("Shuffle this queue?", "Shuffle"))) return;
     const first = name === s.active ? s.id : q.ids[q.index || 0];
+    const playable = q.favoritesOnly ? q.ids.filter((id: string) => favorites.has(id)) : q.ids;
+    if (!playable.includes(first)) return;
+    const rest = playable.slice();
+    rest.splice(rest.indexOf(first), 1);
+    const shuffled = [first, ...random(rest)];
+    const tracks = replaceSlots(q.ids, playable, shuffled);
     send("queue", {
       name,
-      ids: [first, ...random(q.ids.filter((i: string) => i !== first))],
-      index: 0,
+      ids: tracks,
+      index: tracks.indexOf(first),
       pos: name === s.active ? s.pos : q.pos,
       background: true,
     });
@@ -712,10 +743,9 @@ export default function Player({ phone = false }) {
   }
   // Move a song by its row position, which skips songs missing from the library.
   function moveSong(from: number, to: number) {
-    const id = rows[from].id,
-      a = current.filter((i: string) => i !== id);
-    a.splice(a.indexOf(rows[to].id) + (to > from ? 1 : 0), 0, id);
-    update(a);
+    const reordered = ids.slice();
+    reordered.splice(to, 0, ...reordered.splice(from, 1));
+    update(replaceSlots(current, ids, reordered));
   }
   // Drag a row by its handle: the row follows the finger, the rows it passes slide aside and
   // the list scrolls near its edges. The new order renders before the offsets are cleared.
@@ -798,11 +828,17 @@ export default function Player({ phone = false }) {
     notice("Saved as " + n);
   }
   function change(delta: number) {
-    const a = current.slice(),
-      i = a.indexOf(selected);
-    a.splice(i, 1);
-    if (delta) a.splice(Math.max(0, i + delta), 0, selected);
-    update(a);
+    if (!delta) {
+      update(current.filter((id: string) => id !== selected));
+    } else {
+      const i = positions.indexOf(selected);
+      if (i < 0) return;
+      const reordered = positions.slice();
+      reordered.splice(i, 1);
+      reordered.splice(Math.max(0, i + delta), 0, selected);
+      R("");
+      update(replaceSlots(current, positions, reordered));
+    }
     M("");
   }
   function cfg(key: string, value: any) {
@@ -1020,13 +1056,12 @@ export default function Player({ phone = false }) {
                 {btn(ArrowUpDown, "Sort", () => M("Sort"))}
                 <span className="count">
                   <span>
-                    <b>{viewed.ids.length ? (shown === s.active ? s.index : viewed.index || 0) + 1 : 0}</b>{" "}
-                    / {viewed.ids.length}
+                    <b>{positions.indexOf(mark) + 1}</b> / {positions.length}
                   </span>
                   <small>
                     <Timer />
                     {time(
-                      viewed.ids.reduce(
+                      positions.reduce(
                         (n: number, i: string) => n + (Number(map.get(i)?.duration) || 0),
                         0,
                       ),
@@ -1200,7 +1235,15 @@ export default function Player({ phone = false }) {
                   {btn(Ellipsis, "Options for " + r.title, () => menu(r.id))}
                 </div>
               ))}
-            {browsing && !rows.length && <p>No songs here yet</p>}
+            {browsing && !rows.length && (
+              <p>
+                {favoritesOnly
+                  ? query.trim()
+                    ? "No favorites match your search"
+                    : "No favorites in this list"
+                  : "No songs here yet"}
+              </p>
+            )}
             {tab === 8 && (
               <>
                 <h4>Playback</h4>
@@ -1244,6 +1287,18 @@ export default function Player({ phone = false }) {
                       prefs.excluded.filter((v: string) => v !== p),
                     ),
                   ),
+                )}
+                {line(
+                  Smartphone,
+                  "Scan when opening the app",
+                  () => cfg("scanOnOpen", prefs.scanOnOpen === false),
+                  prefs.scanOnOpen === false ? "Off" : "On",
+                )}
+                {line(
+                  Radio,
+                  "Scan when MediaStore changes",
+                  () => cfg("scanOnChange", prefs.scanOnChange === false),
+                  prefs.scanOnChange === false ? "Off" : "On",
                 )}
                 {line(
                   Search,
@@ -1406,6 +1461,26 @@ export default function Player({ phone = false }) {
               }}
             />
             {query && btn(X, "Clear", () => Q(""))}
+            {((tab === 0 && viewed) || (tab === 6 && page && page !== "Favorites")) && (
+              <button
+                className={favoritesOnly ? "on" : ""}
+                aria-pressed={favoritesOnly}
+                aria-label="Favorites only"
+                title="Favorites only"
+                onClick={() => {
+                  if (filterQueue) {
+                    send("filter-queue", { name: title, favoritesOnly: !favoritesOnly });
+                  } else {
+                    setPlaylistFilter(!favoritesOnly);
+                  }
+                  L(100);
+                  list.current?.scrollTo(0, 0);
+                }}
+              >
+                <Heart fill={favoritesOnly ? "currentColor" : "none"} />
+                {favoritesOnly && rows.length}
+              </button>
+            )}
           </footer>
         )}
         {tab !== 1 && now && (
@@ -1417,6 +1492,7 @@ export default function Player({ phone = false }) {
                 <small>{now.artist}</small>
               </span>
             </button>
+            {phone && btn(SkipBack, "Previous", () => send("prev"))}
             {btn(s.playing ? Pause : Play, "Play or pause", () => send("play"))}
             {btn(SkipForward, "Next", () => send("next"))}
           </div>
@@ -1677,18 +1753,22 @@ export default function Player({ phone = false }) {
                   )}
                 {current?.includes(selected) && (
                   <>
-                    {line(ListMusic, "Move to position", async () => {
-                      const n = Number(await prompt("Position (1–" + current.length + ")"));
-                      if (
-                        Number.isInteger(n) &&
-                        n >= 1 &&
-                        n <= current.length &&
-                        n - 1 !== current.indexOf(selected)
-                      )
-                        change(n - 1 - current.indexOf(selected));
-                    })}
-                    {line(ChevronUp, "Move up", () => change(-1))}
-                    {line(ChevronDown, "Move down", () => change(1))}
+                    {positions.includes(selected) && (
+                      <>
+                        {line(ListMusic, "Move to position", async () => {
+                          const n = Number(await prompt("Position (1–" + positions.length + ")"));
+                          if (
+                            Number.isInteger(n) &&
+                            n >= 1 &&
+                            n <= positions.length &&
+                            n - 1 !== positions.indexOf(selected)
+                          )
+                            change(n - 1 - positions.indexOf(selected));
+                        })}
+                        {line(ChevronUp, "Move up", () => change(-1))}
+                        {line(ChevronDown, "Move down", () => change(1))}
+                      </>
+                    )}
                     {line(X, "Remove from this list", () => change(0))}
                   </>
                 )}

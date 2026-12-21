@@ -96,15 +96,12 @@ class NowPlaying(private val service:Music){
         val album=tag("album")
         val liked=service.isFavorite()
         val ids=service.ids
+        val order=service.playbackOrder()
         val upcoming=(1..2).mapNotNull{offset->
-            val i=service.index+offset
-            val next=when{
-                ids.length()==0->return@mapNotNull null
-                service.settings.optString("repeat")=="One"->key
-                service.settings.optString("repeat")=="All"->ids.optString(i%ids.length())
-                i<ids.length()->ids.optString(i)
-                else->return@mapNotNull null
-            }
+            val repeat=service.settings.optString("repeat")
+            val i=order.at(if(repeat=="One")0 else offset,wrap=repeat=="All")
+            if(i<0)return@mapNotNull null
+            val next=ids.optString(i)
             val edit=service.db.optJSONObject("tags")?.optJSONObject(next)
             val track=service.info[next]
             val song=(edit?.optString("title")?:track?.optString("title")).orEmpty()

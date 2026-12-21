@@ -177,6 +177,7 @@ class Music:Service(){
  var error=""
  fun capture(){if(prepared)pos=mp!!.currentPosition;queue?.put("pos",pos)}
  fun report(){
+   MusicTile.update(playing)
    card.update()
    session.setPlaybackState(PlaybackState.Builder().setActions(823L or 512L).setState(if(playing)3 else 2,pos.toLong(),1f).build())
  }
@@ -418,11 +419,50 @@ class Music:Service(){
    val list=db.getJSONObject("lists").optJSONArray("Favorites")?:return false
    return (0 until list.length()).any{list.optString(it)==id}
  }
+ private fun toggleFromTile(){
+   if(playing || files.containsKey(id)){
+     toggle(!playing)
+     return
+   }
+   // Keep existing queues intact, including queues with no matching favorites.
+   val tracks=JSONArray(snapshot.tracks)
+   if(tracks.length()==0){
+     android.widget.Toast.makeText(this,"No music found. Open MyMusic to check audio access.",android.widget.Toast.LENGTH_LONG).show()
+     return
+   }
+   val queues=db.getJSONObject("queues")
+   if(queues.length()>=20){
+     android.widget.Toast.makeText(this,"Choose a queue in MyMusic first.",android.widget.Toast.LENGTH_SHORT).show()
+     return
+   }
+   var title="All songs"
+   var suffix=2
+   while(queues.has(title))title="All songs ${suffix++}"
+   val songs=JSONArray()
+   for(i in 0 until tracks.length())songs.put(tracks.getJSONObject(i).getString("id"))
+   command(JSONObject().put("op","queue").put("name",title).put("ids",songs))
+ }
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
    // MainActivity starts the service on every resume. The first API request
    // already loads the library after Android grants audio access.
    if(intent?.action==null && libraryReady && settings.optBoolean("scanOnOpen",true))scheduleScan()
    val op=intent?.action?:return START_NOT_STICKY
+   if(op==MusicTile.ACTION){
+     if(libraryReady)toggleFromTile()
+     else scanner.execute {
+       val loaded=runCatching { initLibrary() }.isSuccess
+       main.post {
+         if(!scanner.isShutdown){
+           if(loaded)toggleFromTile()
+           else {
+             android.widget.Toast.makeText(this,"Open MyMusic to grant music access.",android.widget.Toast.LENGTH_LONG).show()
+             stopSelf(startId)
+           }
+         }
+       }
+     }
+     return START_NOT_STICKY
+   }
    if(!::db.isInitialized)return START_NOT_STICKY
    when(op){
      "close"->{toggle(false);stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()}
@@ -467,6 +507,7 @@ class Music:Service(){
    server=Server();server.start(20000,false)
  }
  override fun onDestroy(){
+   MusicTile.update(false)
    libraryReady=false
    contentResolver.unregisterContentObserver(observer)
    main.removeCallbacks(refresh)

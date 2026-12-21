@@ -1197,12 +1197,8 @@ export default function Player({ phone = false }) {
                   ))}
               </div>
             )}
-            {selectedPeriod.id !== "all" && (
-              <p>
-                {Object.keys(plays).length
-                  ? "Time ranges include plays recorded by MyMusic."
-                  : "No plays recorded for this period."}
-              </p>
+            {selectedPeriod.id !== "all" && !Object.keys(plays).length && (
+              <p>No plays recorded for this period.</p>
             )}
             {byArtist &&
               artistRanks(rows, plays)

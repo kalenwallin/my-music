@@ -800,10 +800,6 @@ output {
   .mini {
     display: none;
   }
-  /* Now playing tab: the gradient spans the whole pane, the UI stays in its centered column. */
-  article:has(> .player) {
-    background: linear-gradient(170deg, #0002, #5b3f5126 52%, #0004);
-  }
   article > .player {
     max-width: 630px;
     margin: auto;
@@ -916,8 +912,8 @@ output {
   }
 }
 
-/* Android player. Keep the icon paths at their native aspect ratio. */
-.phone svg.glyph {
+/* Shared player controls. Keep the icon paths at their native aspect ratio. */
+svg.glyph {
   fill: currentColor;
   stroke: none;
   width: 24px;
@@ -949,14 +945,14 @@ output {
   border: 0;
   box-shadow: 0 2px var(--fg);
 }
-.phone:has(.player):not(.Light):not(.Black) {
+main:has(> article > .player):not(.Light):not(.Black) {
   background: #0d0b0e;
   --fg: #fff;
   --muted: #bab8bb;
 }
 /* Now playing: like Musicolet, the album art's colours fill the whole screen, under the tabs and
    (except in the light theme, whose bars stay dark) both system bars. */
-.phone:has(> article > .player) {
+main:has(> article > .player) {
   position: relative;
   isolation: isolate;
 }
@@ -964,7 +960,7 @@ output {
   border-width: 0;
   padding: var(--top, 0px) 0 var(--bottom, 0px);
 }
-.phone:has(> article > .player)::before {
+main:has(> article > .player)::before {
   content: "";
   position: absolute;
   inset: -150px;
@@ -978,24 +974,26 @@ output {
   filter: blur(130px);
   opacity: 0.5;
 }
+article > .player,
 .phone .player {
   color: var(--fg);
   background: none;
 }
+article > .player .art,
 .phone .player .art {
   border-radius: 0;
   box-shadow: none;
 }
-.phone .details b {
+:is(.phone, article) .details b {
   font: 700 18px/24px sans-serif;
   margin: 0;
 }
-.phone .details button {
+:is(.phone, article) .details button {
   font: 400 14px/24px sans-serif;
   padding: 0;
   color: var(--muted);
 }
-.phone .details button:last-child {
+:is(.phone, article) .details button:last-child {
   line-height: 21px;
   min-height: 21px;
   letter-spacing: -0.1px;
@@ -1020,35 +1018,35 @@ output {
 .actions button.on .lucide-heart {
   fill: currentColor;
 }
-.phone .controls {
+.player .controls {
   color: var(--fg);
 }
-.phone .controls > button:nth-child(even) {
+.player .controls > button:nth-child(even) {
   color: var(--muted);
 }
-.phone .controls > button:nth-child(odd) svg {
+.player .controls > button:nth-child(odd) svg {
   width: 31.5px;
   height: 31.5px;
 }
-.phone .primary svg.glyph {
+.player .primary svg.glyph {
   width: 48px;
   height: 48px;
 }
-.phone .actions:last-child > button svg {
+.player .actions:last-child > button svg {
   width: 20px;
   height: 20px;
 }
-.phone .progress {
+:is(.phone, article) .progress {
   gap: 0;
   margin: 0;
   color: var(--fg);
   font-size: 13px;
 }
-.phone .progress span {
+:is(.phone, article) .progress span {
   width: 13%;
   text-align: center;
 }
-.phone .progress input {
+:is(.phone, article) .progress input {
   appearance: none;
   background: transparent;
   height: 42px;
@@ -1057,18 +1055,43 @@ output {
   min-width: 0;
   touch-action: none;
 }
-.phone .progress input::-webkit-slider-runnable-track {
+:is(.phone, article) .progress input::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
   background: linear-gradient(to right, currentColor var(--position), #8885 var(--position));
 }
-.phone .progress input::-webkit-slider-thumb {
+:is(.phone, article) .progress input::-webkit-slider-thumb {
   appearance: none;
   width: 20px;
   height: 20px;
   margin-top: -8px;
   background: currentColor;
   border-radius: 50%;
+}
+@media (min-height: 541px) {
+  main:not(.phone) article > .player {
+    padding-bottom: 24px;
+  }
+  main:not(.phone) article .progress {
+    margin: 4px 0 10px;
+  }
+}
+main:not(.phone) .player > .actions:last-child {
+  display: grid;
+  grid-template-columns: 14% 72% 14%;
+  gap: 0;
+  color: var(--muted);
+}
+main:not(.phone) .controls {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1.2fr 1.4fr 1fr;
+  max-width: none;
+}
+main:not(.phone) .actions:last-child button {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  height: 56px;
 }
 @media (orientation: portrait) {
   .phone .player {

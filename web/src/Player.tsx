@@ -23,11 +23,7 @@ import {
   Repeat1,
   Play,
   Pause,
-  SkipBack,
   SkipForward,
-  Rewind,
-  FastForward,
-  Volume2,
   Monitor,
   Smartphone,
   ArrowLeft,
@@ -777,21 +773,17 @@ export default function Player({ phone = false }) {
   );
   const transport = (
     <div className="controls">
-      {btn(phone ? glyph.Previous : SkipBack, "Previous", () => send("prev"))}
-      {btn(phone ? glyph.Back : Rewind, "Back 10 seconds", () =>
-        send("seek", { pos: s.pos - 10000 }),
-      )}
+      {btn(glyph.Previous, "Previous", () => send("prev"))}
+      {btn(glyph.Back, "Back 10 seconds", () => send("seek", { pos: s.pos - 10000 }))}
       <div className="primary">
-        {btn(
-          phone ? (s.playing ? glyph.Pause : glyph.Play) : s.playing ? Pause : Play,
-          s.playing ? "Pause" : "Play",
-          () => (now ? send("play") : go(6, smart[0])),
+        {btn(s.playing ? glyph.Pause : glyph.Play, s.playing ? "Pause" : "Play", () =>
+          now ? send("play") : go(6, smart[0]),
         )}
       </div>
-      {btn(phone ? glyph.Forward : FastForward, "Forward 10 seconds", () =>
+      {btn(glyph.Forward, "Forward 10 seconds", () =>
         send("seek", { pos: Math.min(s.pos + 10000, +now?.duration! || s.pos + 10000) }),
       )}
-      {btn(phone ? glyph.Next : SkipForward, "Next", () => send("next"))}
+      {btn(glyph.Next, "Next", () => send("next"))}
     </div>
   );
   const clock = (ms: number) => (phone ? time(ms).replace(/^0/, "") : time(ms));
@@ -833,7 +825,7 @@ export default function Player({ phone = false }) {
       }}
     >
       <div className="cover" onClick={() => now && menu(s.id)}>
-        <Art id={s.id} large={phone} t={now} />
+        <Art id={s.id} large={phone || tab === 1} t={now} />
       </div>
       <div className="details">
         <b>{now?.title || "Choose a song"}</b>
@@ -872,9 +864,9 @@ export default function Player({ phone = false }) {
       )}
       {progress}
       <div className="actions">
-        {btn(phone ? glyph.Volume : Volume2, "Volume", () => M("Volume"))}
+        {btn(glyph.Volume, "Volume", () => M("Volume"))}
         {transport}
-        {btn(phone ? glyph.Levels : AudioLines, "Speed and pitch", () => M("Speed and pitch"))}
+        {btn(glyph.Levels, "Speed and pitch", () => M("Speed and pitch"))}
       </div>
     </section>
   );
@@ -886,10 +878,10 @@ export default function Player({ phone = false }) {
       style={
         {
           "--accent": prefs.accent || "#65ffac",
-          // The phone's Now playing tab blurs the art across the whole screen.
-          ...(phone &&
+          ...(tab === 1 &&
             s.id && {
-              "--artwork": now?.artwork === "none" ? "none" : `url("${artUrl(s.id, now)}")`,
+              "--artwork":
+                now?.artwork === "none" ? "none" : `url("${phone ? "" : "/"}${artUrl(s.id, now)}")`,
             }),
         } as any
       }

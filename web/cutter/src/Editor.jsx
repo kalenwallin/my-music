@@ -201,6 +201,12 @@ function Numeric({ label, value, onChange, clock = false, mobile }) {
     </div>
   );
 }
+// Blends two #rrggbb colours, p of a and the rest of b, for canvas fills.
+function mix(a, b, p) {
+  const rgb = (hex) => hex.match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16));
+  const [x, y] = [rgb(a), rgb(b)];
+  return `rgb(${x.map((v, k) => Math.round(v * p + y[k] * (1 - p)))})`;
+}
 function Wave({ track, blocks, i, range, setEdge, pos, scrub, cut, begin }) {
   const ref = useRef(),
     drag = useRef(),
@@ -214,6 +220,10 @@ function Wave({ track, blocks, i, range, setEdge, pos, scrub, cut, begin }) {
         h = (canvas.height = canvas.clientHeight * 2),
         c = canvas.getContext("2d");
       const data = track.peaks;
+      const accent = getComputedStyle(canvas).getPropertyValue("--accent").trim(),
+        selected = mix(accent, "#0a0a0a", 0.92),
+        kept = mix(accent, "#0e0e0e", 0.53),
+        dropped = mix(accent, "#535353", 0.04);
       for (let x = 0; x < w; x += 5) {
         const t = (x / w) * duration;
         const b = blocks.find((b) => b.start <= t && b.end >= t);
@@ -233,13 +243,7 @@ function Wave({ track, blocks, i, range, setEdge, pos, scrub, cut, begin }) {
               ),
             ),
         );
-        c.fillStyle = excluded
-          ? "#ff9c88"
-          : !b
-            ? "#535957"
-            : b === blocks[i]
-              ? "#54e897"
-              : "#368861";
+        c.fillStyle = excluded ? "#ff9c88" : !b ? dropped : b === blocks[i] ? selected : kept;
         c.fillRect(x, (h - y) / 2, 3.6, y);
       }
     };

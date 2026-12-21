@@ -14,6 +14,7 @@ export default function App() {
 }
 function Library() {
   const [songId, cut] = useState("");
+  const [accent, setAccent] = useState("");
   const [ready, set] = useState(false),
     ref = useRef<WebView<{}>>(null);
   async function start() {
@@ -68,7 +69,11 @@ function Library() {
           onError={() => setTimeout(() => ref.current?.reload(), 1000)}
           onMessage={({ nativeEvent: { data } }) => {
             if (data === "exit") BackHandler.exitApp();
-            else if (/^cut:[0-9]+$/.test(data)) cut(data.slice(4));
+            else if (/^cut:[0-9]+:/.test(data)) {
+              const [, id, color] = data.split(":");
+              setAccent(color);
+              cut(id);
+            }
             else if (data === "photos") void photos();
             // Search Album Art opens a Google image search in the browser.
             else if (data.startsWith("open:https://www.google.com/search?"))
@@ -81,6 +86,7 @@ function Library() {
       {songId ? (
         <Cutter
           songId={songId}
+          accent={accent}
           close={(replacedId) => {
             cut("");
             ref.current?.injectJavaScript(

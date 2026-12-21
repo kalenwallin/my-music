@@ -6,12 +6,17 @@
     Roboto,
     sans-serif;
   color: #f3f6f5;
-  background: #101312;
+  background: var(--bg);
   color-scheme: dark;
-  --green: #61f5a3;
-  --line: #333936;
-  --soft: #a3ada7;
-  --card: #1a1e1c;
+  /* The player passes its accent in. Every tinted grey mixes in a little of it,
+     so the whole editor follows the accent colour. */
+  --accent: #65ffac;
+  --bg: color-mix(in srgb, var(--accent) 2%, #0f0f0f);
+  --line: color-mix(in srgb, var(--accent) 4%, #313131);
+  --soft: color-mix(in srgb, var(--accent) 7%, #a8a8a8);
+  --card: color-mix(in srgb, var(--accent) 2%, #191919);
+  /* Text on an accent background. */
+  --ink: color-mix(in srgb, var(--accent) 13%, #000);
 }
 * {
   box-sizing: border-box;
@@ -53,8 +58,8 @@ header {
   place-items: center;
   width: 36px;
   height: 36px;
-  background: var(--green);
-  color: #0b2317;
+  background: var(--accent);
+  color: var(--ink);
   border-radius: 11px;
 }
 .logo {
@@ -74,8 +79,8 @@ select {
 button,
 select,
 input[type="search"] {
-  background: #202522;
-  border: 1px solid #39413d;
+  background: color-mix(in srgb, var(--accent) 3%, #1e1e1e);
+  border: 1px solid color-mix(in srgb, var(--accent) 6%, #363636);
   border-radius: 10px;
   padding: 0 16px;
   min-height: 43px;
@@ -91,7 +96,7 @@ input[type="search"] {
   cursor: text;
 }
 input[type="search"]:focus {
-  outline: 2px solid var(--green);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 button {
@@ -107,7 +112,7 @@ button:active:not(:disabled) {
 @media (hover: hover) {
   button:hover:not(:disabled) {
     filter: brightness(1.19);
-    border-color: var(--green);
+    border-color: var(--accent);
   }
 }
 svg {
@@ -116,8 +121,8 @@ svg {
   flex: none;
 }
 .green {
-  background: var(--green);
-  color: #092215;
+  background: var(--accent);
+  color: var(--ink);
   border-color: transparent;
   font-weight: 680;
 }
@@ -139,21 +144,21 @@ svg {
   width: min(100%, 490px);
 }
 .graphic i {
-  background: var(--green);
+  background: var(--accent);
   width: 3px;
   border-radius: 5px;
   min-height: 3px;
 }
 .graphic i:nth-child(-n + 14),
 .graphic i:nth-child(n + 64) {
-  background: #3e4843;
+  background: color-mix(in srgb, var(--accent) 7%, #3b3b3b);
 }
 .graphic span {
   position: absolute;
   width: 68px;
   height: 68px;
   border-radius: 22px;
-  box-shadow: 0 0 0 8px #101312;
+  box-shadow: 0 0 0 8px var(--bg);
   transform: rotate(-8deg);
 }
 .graphic svg {
@@ -193,7 +198,7 @@ small,
   margin: 30px 0 20px;
 }
 .title > svg {
-  color: var(--green);
+  color: var(--accent);
   width: 25px;
   height: 25px;
 }
@@ -235,13 +240,13 @@ h3 {
   touch-action: none;
   user-select: none;
   cursor: crosshair;
-  --accent: var(--green);
+  --mark: var(--accent);
   background:
     repeating-linear-gradient(90deg, #ffffff09 0 1px, transparent 1px 5%),
     linear-gradient(transparent 49.8%, #ffffff20 50%, transparent 50.2%);
 }
 .wave.cut {
-  --accent: #ffa88d;
+  --mark: #ffa88d;
 }
 canvas,
 .selection,
@@ -256,7 +261,7 @@ canvas {
   width: 100%;
 }
 .selection {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  background: color-mix(in srgb, var(--mark) 9%, transparent);
 }
 .handle {
   width: 26px;
@@ -269,7 +274,7 @@ canvas {
 .handle i {
   content: "";
   position: absolute;
-  background: var(--accent);
+  background: var(--mark);
   left: 12px;
   width: 2px;
   height: 100%;
@@ -280,10 +285,11 @@ canvas {
   left: 3px;
   border-radius: 7px;
   top: -17px;
+  --grip: color-mix(in srgb, var(--mark) 12%, #0a0a0a);
   background:
-    linear-gradient(#15281b, #15281b) 42% center/1px 12px no-repeat,
-    linear-gradient(#15281b, #15281b) 58% center/1px 12px no-repeat,
-    var(--accent);
+    linear-gradient(var(--grip), var(--grip)) 42% center/1px 12px no-repeat,
+    linear-gradient(var(--grip), var(--grip)) 58% center/1px 12px no-repeat,
+    var(--mark);
 }
 .h1 i {
   top: auto;
@@ -304,7 +310,7 @@ canvas {
   border-radius: 50%;
   background: white;
   box-shadow:
-    0 0 0 3px #101312b0,
+    0 0 0 3px color-mix(in srgb, var(--bg) 69%, transparent),
     0 2px 8px #0009;
   cursor: grab;
   z-index: 3;
@@ -319,7 +325,7 @@ canvas {
   gap: 8px;
   padding: 5px 11px;
   border-radius: 99px;
-  background: #101312e6;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
   border: 1px solid var(--line);
   color: var(--soft);
   font-size: 12px;
@@ -398,21 +404,21 @@ output {
   padding: 6px 2px;
   line-height: 1.2;
   border-radius: 9px;
-  background: #101412;
+  background: color-mix(in srgb, var(--accent) 3%, #0d0d0d);
   box-shadow: inset 0 0 0 1px var(--line);
-  caret-color: var(--green);
+  caret-color: var(--accent);
 }
 .time-field label:focus-within {
-  color: var(--green);
+  color: var(--accent);
 }
 .time-field input:focus {
-  outline: 2px solid var(--green);
+  outline: 2px solid var(--accent);
   outline-offset: 0;
-  box-shadow: 0 0 0 5px rgb(97 245 163 / 12%);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .time-field input::selection {
-  color: #092417;
-  background: var(--green);
+  color: var(--ink);
+  background: var(--accent);
 }
 .step {
   justify-content: space-between;
@@ -453,11 +459,11 @@ output {
 }
 .preset-trigger:hover,
 .step:has(.preset-menu:popover-open) > .preset-trigger {
-  color: var(--green);
-  background: #24372d;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, #1b1b1b);
 }
 .preset-trigger:focus-visible {
-  outline: 2px solid var(--green);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 .preset-menu {
@@ -466,9 +472,9 @@ output {
   margin: 0;
   width: 158px;
   padding: 5px;
-  border: 1px solid #404c45;
+  border: 1px solid color-mix(in srgb, var(--accent) 8%, #3d3d3d);
   border-radius: 14px;
-  background: #1b211e;
+  background: color-mix(in srgb, var(--accent) 4%, #181818);
   color: #f3f6f5;
   box-shadow: 0 10px 32px #0008;
   overflow: auto;
@@ -485,14 +491,14 @@ output {
 }
 .preset-menu button:hover,
 .preset-menu button:focus-visible {
-  background: #303b35;
+  background: color-mix(in srgb, var(--accent) 7%, #2d2d2d);
 }
 .preset-menu button[aria-checked="true"] {
-  background: #244333;
-  color: var(--green);
+  background: color-mix(in srgb, var(--accent) 21%, #141414);
+  color: var(--accent);
 }
 .preset-menu button:focus-visible {
-  outline: 2px solid var(--green);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 .preset-menu svg {
@@ -508,7 +514,7 @@ output {
   opacity: 0;
 }
 .size:has(select:focus-visible) {
-  outline: 2px solid var(--green);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 .blocks {
@@ -542,9 +548,9 @@ output {
   padding: 5px;
 }
 .blocks .active {
-  color: var(--green);
-  background: #193426;
-  border-color: #388d5a;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, #0a0a0a);
+  border-color: color-mix(in srgb, var(--accent) 56%, #030303);
 }
 .full,
 select,
@@ -580,7 +586,7 @@ input[type="search"],
   padding: 12px;
 }
 aside {
-  background: #21332a;
+  background: color-mix(in srgb, var(--accent) 12%, #191919);
   padding: 10px 14px;
   overflow-wrap: anywhere;
   margin-top: 14px;

@@ -1,6 +1,6 @@
 import { Modal, ToastAndroid } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import React, { useRef } from "react";
+import React, { useMemo, useRef } from "react";
 import { requireNativeModule } from "expo";
 import { WebView } from "react-native-webview";
 import { FFmpegKit, ReturnCode } from "@wekor/ffmpeg-kit-react-native";
@@ -8,10 +8,20 @@ import { formats, extension, renderArgs, loudnessArgs, replayGain } from "./audi
 import token from "./secret";
 import html from "./editor.generated";
 const docs = requireNativeModule("CutterDocuments");
-const source = { html, baseUrl: "https://cutter.invalid/" };
-export default function Cutter({ songId, close }) {
+const baseUrl = "https://cutter.invalid/";
+export default function Cutter({ songId, accent, close }) {
   const web = useRef(null),
     file = useRef(null);
+  // The editor's palette is mixed from --accent, so it matches the player's accent colour.
+  const source = useMemo(
+    () => ({
+      html: /^#[0-9a-f]{6}$/i.test(accent)
+        ? html.replace("<html>", `<html style="--accent:${accent}">`)
+        : html,
+      baseUrl,
+    }),
+    [accent],
+  );
   async function message(event) {
     const {
       op,
@@ -103,7 +113,7 @@ export default function Cutter({ songId, close }) {
             source={source}
             onMessage={message}
             onShouldStartLoadWithRequest={(r) =>
-              r.url === source.baseUrl || r.url === "about:blank"
+              r.url === baseUrl || r.url === "about:blank"
             }
             mediaPlaybackRequiresUserAction={false}
           />

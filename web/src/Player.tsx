@@ -533,6 +533,7 @@ export default function Player({ phone = false }) {
     (window as any).backMusic = back;
   }, [page, tab, modal, ask, picker, zoom]);
   const prefs = db?.settings || {};
+  const accent = prefs.accent || "#65ffac";
   const all = useMemo(
     () =>
       tracks
@@ -996,7 +997,7 @@ export default function Player({ phone = false }) {
       className={(phone ? "phone " : "") + (prefs.theme || "")}
       style={
         {
-          "--accent": prefs.accent || "#65ffac",
+          "--accent": accent,
           "--artwork": backdrop ? `url("${backdrop}")` : "none",
         } as any
       }
@@ -1808,13 +1809,17 @@ export default function Player({ phone = false }) {
                   }
                   audio.current?.pause();
                   M("");
-                  if (phone) (window as any).ReactNativeWebView.postMessage("cut:" + selected);
+                  if (phone)
+                    (window as any).ReactNativeWebView.postMessage(
+                      "cut:" + selected + ":" + accent,
+                    );
                   else
                     setCutter(
                       "/cutter.html?" +
                         new URLSearchParams({
                           id: selected,
                           name: t.path.split("/").pop() || t.title,
+                          accent,
                         }),
                     );
                 })}

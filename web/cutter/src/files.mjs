@@ -94,14 +94,17 @@ export async function saveFile(mobile, f, blocks, ext, replace) {
     const state = await (await fetch("/api/state", { cache: "no-store" })).json();
     if (state.libraryRevision === undefined)
       throw Error("Update MyMusic on Android before replacing songs.");
-    // The Android library writer restores and verifies all embedded pictures.
-    const edited = await (await api({ ...info, library: true }, f.file)).blob();
+    // The Android library writer restores and verifies all tags and embedded pictures.
+    // It also refreshes ReplayGain track values with the loudness measured here.
+    const rendered = await api({ ...info, library: true }, f.file);
+    const edited = await rendered.blob();
     const response = await fetch("/api/replace/" + encodeURIComponent(f.libraryId), {
       method: "POST",
       headers: {
         "X-Format": ext,
         "X-Original": await fingerprint(f.file),
         "X-Edited": await fingerprint(edited),
+        "X-ReplayGain": rendered.headers.get("X-ReplayGain") || "",
       },
       body: edited,
     });

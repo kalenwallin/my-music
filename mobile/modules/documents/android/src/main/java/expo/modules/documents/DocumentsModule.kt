@@ -3,8 +3,11 @@ package expo.modules.documents
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Base64
+import com.kyant.taglib.Picture
+import com.kyant.taglib.TagLib
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -53,6 +56,32 @@ class DocumentsModule : Module() {
     check(matches(uri, file)) { "Write verification failed" }
   }
 
+  /** Copy every tag and picture from the original into the edited file and verify the result. */
+  private fun restoreMetadata(original: File, edited: File, replayGain: String) {
+    fun fd(file: File, mode: Int = ParcelFileDescriptor.MODE_READ_ONLY) = ParcelFileDescriptor.open(file, mode).detachFd()
+    val tags = TagLib.getMetadata(fd(original), false)?.propertyMap ?: return // FFmpeg's copy is all we have.
+    val pictures = TagLib.getPictures(fd(original)) ?: emptyArray<Picture>()
+    val gain = Regex("""(-?\d{1,2}\.\d{2} dB)\|(\d\.\d{6})""").matchEntire(replayGain)?.let { it.groupValues[1] to it.groupValues[2] }
+    if (gain != null && tags.keys.any { it.startsWith("REPLAYGAIN_") }) {
+      // The cut changed the loudness, so refresh the track values. Album values stay.
+      tags["REPLAYGAIN_TRACK_GAIN"] = arrayOf(gain.first)
+      tags["REPLAYGAIN_TRACK_PEAK"] = arrayOf(gain.second)
+    }
+    val failed = "Could not preserve the song's metadata. Original unchanged."
+    fun tagsMatch() = TagLib.getMetadata(fd(edited), false)?.propertyMap?.let { saved ->
+      saved.keys == tags.keys && tags.all { (k, v) -> v.contentEquals(saved[k]) }
+    } == true
+    fun picturesMatch() = (TagLib.getPictures(fd(edited)) ?: emptyArray<Picture>()).let { saved ->
+      saved.size == pictures.size && pictures.indices.all {
+        val (o, n) = pictures[it] to saved[it]
+        o.data.contentEquals(n.data) && o.mimeType == n.mimeType && o.pictureType == n.pictureType && o.description == n.description
+      }
+    }
+    val rw = ParcelFileDescriptor.MODE_READ_WRITE
+    if (!tagsMatch()) check(TagLib.savePropertyMap(fd(edited, rw), tags) && tagsMatch()) { failed }
+    if (!picturesMatch()) check(TagLib.savePictures(fd(edited, rw), pictures) && picturesMatch()) { failed }
+  }
+
   private fun copyIn(uri: Uri) {
     val tmp = File(context.cacheDir, "incoming")
     requireNotNull(resolver.openInputStream(uri)).use { stream ->
@@ -86,11 +115,12 @@ class DocumentsModule : Module() {
         Base64.encodeToString(bytes, Base64.NO_WRAP)
       }
     }
-    AsyncFunction("save") { path: String, name: String, mime: String, replace: Boolean, promise: Promise ->
+    AsyncFunction("save") { path: String, name: String, mime: String, replace: Boolean, replayGain: String, promise: Promise ->
       val file = File(path)
       if (replace) {
         val uri = requireNotNull(source)
         check(matches(uri, input)) { "Source changed. Reopen it before replacing." }
+        restoreMetadata(input, file, replayGain)
         try {
           write(uri, file)
           promise.resolve(true)

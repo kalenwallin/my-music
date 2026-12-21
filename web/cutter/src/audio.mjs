@@ -117,3 +117,28 @@ export function renderArgs(input, output, blocks, ext, copyArt = false) {
     output,
   ];
 }
+
+// ReplayGain 2.0 for a rendered file: EBU R128 integrated loudness against the -18 LUFS
+// reference, plus the sample peak. Run loudnessArgs through FFmpeg at info level and pass its
+// log to replayGain, which returns "gain dB|peak" or "" when the result isn't usable.
+export const loudnessArgs = (file) => [
+  "-hide_banner",
+  "-nostats",
+  "-i",
+  file,
+  "-map",
+  "0:a:0",
+  "-af",
+  "ebur128=framelog=quiet,astats=measure_perchannel=none:measure_overall=Peak_level",
+  "-f",
+  "null",
+  "-",
+];
+export function replayGain(log) {
+  const last = (re) => Number([...log.matchAll(re)].pop()?.[1]);
+  const loudness = last(/\bI:\s+(-?[\d.]+) LUFS/g);
+  const peak = last(/Peak level dB:\s+(-?[\d.]+)/g);
+  if (!Number.isFinite(loudness) || loudness <= -70 || !Number.isFinite(peak)) return "";
+  const gain = Math.min(51, Math.max(-51, -18 - loudness));
+  return gain.toFixed(2) + " dB|" + Math.min(9, 10 ** (peak / 20)).toFixed(6);
+}

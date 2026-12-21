@@ -3,3 +3,4 @@ apply plugin: 'expo-module-gradle-plugin'
 group = 'expo.modules.documents'
 version = '1.0.0'
 android { namespace "expo.modules.documents" }
+dependencies { implementation "io.github.kyant0:taglib:1.0.6" }

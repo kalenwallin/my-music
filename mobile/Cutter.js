@@ -4,7 +4,7 @@ import React, { useRef } from "react";
 import { requireNativeModule } from "expo";
 import { WebView } from "react-native-webview";
 import { FFmpegKit, ReturnCode } from "@wekor/ffmpeg-kit-react-native";
-import { formats, extension, renderArgs } from "./audio.generated";
+import { formats, extension, renderArgs, loudnessArgs, replayGain } from "./audio.generated";
 import token from "./secret";
 import html from "./editor.generated";
 const docs = requireNativeModule("CutterDocuments");
@@ -56,12 +56,18 @@ export default function Cutter({ songId, close }) {
         const session = await FFmpegKit.executeWithArguments(renderArgs(path, output, blocks, ext, replace && !file.current.libraryId));
         if (!ReturnCode.isSuccess(await session.getReturnCode()))
           throw Error("Cannot encode this track. Try WAV.");
+        let gain = "";
+        if (replace) {
+          const measured = await FFmpegKit.executeWithArguments(loudnessArgs(output));
+          if (ReturnCode.isSuccess(await measured.getReturnCode()))
+            gain = replayGain(await measured.getAllLogsAsString());
+        }
         if (replace && file.current.libraryId) {
           const response = await fetch(
             "http://127.0.0.1:18745/" + token + "/api/replace/" + songId,
             {
               method: "POST",
-              headers: { "X-Format": ext },
+              headers: { "X-Format": ext, "X-ReplayGain": gain },
               body: "",
             },
           );
@@ -75,6 +81,7 @@ export default function Cutter({ songId, close }) {
             name.replace(/\.[^.]+$/, "") + " (cut)." + ext,
             formats[ext][0],
             replace,
+            gain,
           ),
         );
       }

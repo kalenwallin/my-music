@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { randomUUID, createHash } from "node:crypto";
-import { formats, extension, renderArgs } from "./src/audio.mjs";
+import { formats, extension, renderArgs, loudnessArgs, replayGain } from "./src/audio.mjs";
 const run = async (bin, ...args) =>
   (
     await promisify(execFile)(bin, args, {
@@ -11,6 +11,13 @@ const run = async (bin, ...args) =>
       maxBuffer: 16000000,
     })
   ).stdout;
+const log = async (bin, ...args) =>
+  (
+    await promisify(execFile)(bin, args, {
+      timeout: 180000,
+      maxBuffer: 16000000,
+    })
+  ).stderr;
 const quote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
 const files = new Map();
 const sha = (data) => createHash("sha256").update(data).digest("hex");
@@ -149,6 +156,8 @@ export async function api(req, res, next) {
     const data = await readFile(output);
     if (!data.length) throw Error("Empty result");
     if (f) return res.end(await phoneSave(f, data, output, ext, replace));
+    if (replace && library)
+      res.setHeader("X-ReplayGain", replayGain(await log("ffmpeg", "-nostdin", ...loudnessArgs(output))));
     res.setHeader("Content-Type", formats[ext][0]);
     res.end(data);
   } catch (e) {

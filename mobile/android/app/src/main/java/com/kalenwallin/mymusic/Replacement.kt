@@ -122,10 +122,20 @@ object Replacement {
         } finally { if (!keep) backup.delete() }
     }
 
-    private fun preserveArtwork(source: File, edited: File) {
+    /**
+     * Copy every tag and embedded picture from the original into the edited file, then read the
+     * edited file back and require an exact match, so a replacement never drops metadata.
+     * [gain] holds the edit's measured ReplayGain 2.0 track gain and peak.
+     */
+    private val gainFormat = Regex("""(-?\d{1,2}\.\d{2} dB)\|(\d\.\d{6})""")
+    private fun replayGain(header: String?) = header?.let(gainFormat::matchEntire)?.let { it.groupValues[1] to it.groupValues[2] }
+
+    private fun preserveMetadata(source: File, edited: File, gain: Pair<String, String>?) {
+        val failed = "Could not preserve the song's metadata. Original unchanged."
+        val tags = TagLib.getMetadata(source.descriptor(), false)?.propertyMap
         val pictures = TagLib.getPictures(source.descriptor()) ?: emptyArray<Picture>()
-        if (pictures.isEmpty()) {
-            // Android can sometimes read a cover even when TagLib doesn't recognize the format.
+        if (tags == null) {
+            // TagLib can't read this format. Rely on FFmpeg's copy and check the cover Android sees.
             fun cover(file: File): ByteArray? {
                 val reader = android.media.MediaMetadataRetriever()
                 return try {
@@ -134,18 +144,28 @@ object Replacement {
                 } finally { reader.release() }
             }
             val original = cover(source) ?: return
-            check(original.contentEquals(cover(edited))) { "Could not preserve album art. Original unchanged." }
+            check(original.contentEquals(cover(edited))) { failed }
             return
         }
-        fun matches(): Boolean {
-            val saved = TagLib.getPictures(edited.descriptor()).orEmpty()
+        if (gain != null && tags.keys.any { it.startsWith("REPLAYGAIN_") }) {
+            // The cut changed the loudness, so refresh the track values. Album values stay.
+            tags["REPLAYGAIN_TRACK_GAIN"] = arrayOf(gain.first)
+            tags["REPLAYGAIN_TRACK_PEAK"] = arrayOf(gain.second)
+        }
+        fun same(a: Map<String, Array<String>>, b: Map<String, Array<String>>) =
+            a.keys == b.keys && a.all { (k, v) -> v.contentEquals(b[k]) }
+        fun tagsMatch() = TagLib.getMetadata(edited.descriptor(), false)?.propertyMap?.let { same(tags, it) } == true
+        fun picturesMatch(): Boolean {
+            val saved = TagLib.getPictures(edited.descriptor()) ?: emptyArray<Picture>()
             return saved.size == pictures.size && pictures.indices.all {
-                pictures[it].data.contentEquals(saved[it].data)
+                val (o, n) = pictures[it] to saved[it]
+                o.data.contentEquals(n.data) && o.mimeType == n.mimeType &&
+                    o.pictureType == n.pictureType && o.description == n.description
             }
         }
-        if (matches()) return
-        check(TagLib.savePictures(edited.descriptor(android.os.ParcelFileDescriptor.MODE_READ_WRITE), pictures) &&
-            matches()) { "Could not preserve album art. Original unchanged." }
+        val write = android.os.ParcelFileDescriptor.MODE_READ_WRITE
+        if (!tagsMatch()) check(TagLib.savePropertyMap(edited.descriptor(write), tags) && tagsMatch()) { failed }
+        if (!picturesMatch()) check(TagLib.savePictures(edited.descriptor(write), pictures) && picturesMatch()) { failed }
     }
 
     fun save(service: Music, id: String, headers: Map<String,String>, input: InputStream, local: Boolean) {
@@ -177,7 +197,7 @@ object Replacement {
                     }
                 }
                 check(local || edited.hash() == headers["x-edited"]) { "Upload verification failed." }
-                preserveArtwork(source,edited)
+                preserveMetadata(source,edited,replayGain(headers["x-replaygain"]))
                 val digest = edited.hash()
                 checkAudio(edited,"Invalid audio export.")
                 authorize(service,uri,source.name)

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import {
@@ -8,6 +8,8 @@ import {
   edit,
   renderArgs,
   lengthOf,
+  loudnessArgs,
+  replayGain,
   bound,
   nearest,
   stepped,
@@ -102,4 +104,23 @@ test("replacement keeps the embedded picture byte for byte", (t) => {
     assert.ok(original.length > 0);
     assert.deepEqual(picture(output), original);
   }
+});
+
+test("ReplayGain 2.0 measures the rendered file against -18 LUFS", (t) => {
+  const dir = mkdtempSync(tmpdir() + "/cutter-gain-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const input = dir + "/source.flac";
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=f=1000:d=6,volume=0.5", input]);
+  const log = (file) =>
+    spawnSync("ffmpeg", loudnessArgs(file), { encoding: "utf8" }).stderr;
+  const value = replayGain(log(input));
+  const [gain, peak] = value.split("|");
+  // A 1 kHz sine at -24.1 dBFS peak reads about -27.1 LUFS, so it needs about +9.1 dB.
+  assert.match(gain, /^\d+\.\d{2} dB$/);
+  assert.ok(Math.abs(parseFloat(gain) - 9.1) < 0.3, gain);
+  assert.ok(Math.abs(Number(peak) - 0.0625) < 0.001, peak);
+  // Silence has no usable loudness.
+  const silent = dir + "/silent.flac";
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "anullsrc=d=2", silent]);
+  assert.equal(replayGain(log(silent)), "");
 });

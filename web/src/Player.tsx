@@ -104,6 +104,47 @@ function artUrl(id: string, t?: Track, large = false, mark = t?.artwork || "") {
   const version = mark ? "?v=" + mark : t?.date_modified ? "?m=" + t.date_modified : "";
   return (large ? "api/cover/" : "api/art/") + id + version;
 }
+
+// Tone-map a small copy before the CSS blur so a bright patch can dim independently
+// of darker colors on the same cover. The displayed album image stays untouched.
+function useBackdrop(art: string, phone: boolean, light: boolean) {
+  const [preview, setPreview] = useState<{ src: string; url: string }>();
+  const src = art && !phone && !light ? "/" + art : "";
+  useEffect(() => {
+    if (!src) return;
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 48;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(image, 0, 0, 48, 48);
+      const pixels = ctx.getImageData(0, 0, 48, 48);
+      const rgb = pixels.data;
+      for (let i = 0; i < rgb.length; i += 4) {
+        const brightness = Math.sqrt(
+          0.2126 * rgb[i] ** 2 + 0.7152 * rgb[i + 1] ** 2 + 0.0722 * rgb[i + 2] ** 2,
+        );
+        // Leave shadows alone and smoothly compress highlights toward 106/255.
+        if (brightness <= 80) continue;
+        const scale = (80 + 26 * (1 - Math.exp(-(brightness - 80) / 26))) / brightness;
+        rgb[i] *= scale;
+        rgb[i + 1] *= scale;
+        rgb[i + 2] *= scale;
+      }
+      ctx.putImageData(pixels, 0, 0);
+      setPreview({ src, url: canvas.toDataURL() });
+    };
+    image.src = src;
+    return () => {
+      image.onload = null;
+    };
+  }, [src]);
+  if (!art || phone) return art;
+  if (light) return "/" + art;
+  return preview?.src === src ? preview.url : "";
+}
+
 function Art({ id, large = false, t }: { id?: string; large?: boolean; t?: Track }) {
   const src = id ? artUrl(id, t, large) : "";
   return (
@@ -180,7 +221,31 @@ function CoverEditor({
     </div>
   );
 }
+const gradientKey = "mymusic:menu-gradient";
+const gradientOptions = ["All views", "Now playing only", "Never"] as const;
+type MenuGradient = (typeof gradientOptions)[number];
+
 export default function Player({ phone = false }) {
+  const [menuGradient, setMenuGradient] = useState<MenuGradient>("Now playing only");
+  useEffect(() => {
+    if (phone) return;
+    try {
+      const saved = localStorage.getItem(gradientKey);
+      setMenuGradient(gradientOptions.find((option) => option === saved) ?? "Now playing only");
+    } catch {
+      // Storage may be disabled.
+    }
+  }, [phone]);
+
+  function chooseGradient(option: MenuGradient) {
+    setMenuGradient(option);
+    try {
+      localStorage.setItem(gradientKey, option);
+    } catch {
+      // Keep the selection for this session.
+    }
+  }
+
   const [cutter, setCutter] = useState("");
   const editor = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
@@ -551,6 +616,15 @@ export default function Player({ phone = false }) {
       );
     return a;
   }, [all, tab, page, order, groups, query, viewed, plays]);
+  const gradient =
+    tab === 1 && menuGradient === "Never"
+      ? "player"
+      : tab === 1 || menuGradient === "All views"
+        ? "full"
+        : undefined;
+  const now = map.get(s.id);
+  const art = gradient && s.id ? artUrl(s.id, now) : "";
+  const backdrop = useBackdrop(art, phone, prefs.theme === "Light");
   if (!db)
     return (
       <main className="splash">
@@ -559,8 +633,7 @@ export default function Player({ phone = false }) {
         {offline ? "Open MyMusic on your phone and check Tailscale." : "Reading your library…"}
       </main>
     );
-  const now = map.get(s.id),
-    t = map.get(selected),
+  const t = map.get(selected),
     ids = rows.map((x) => x.id);
   const current = tab === 0 ? viewed?.ids : lists[page];
   // An inactive queue marks the song it will resume from rather than the one playing.
@@ -874,15 +947,12 @@ export default function Player({ phone = false }) {
   const browsing = tab === 0 || tab === 7 || !!page;
   return (
     <main
+      data-gradient={gradient}
       className={(phone ? "phone " : "") + (prefs.theme || "")}
       style={
         {
           "--accent": prefs.accent || "#65ffac",
-          ...(tab === 1 &&
-            s.id && {
-              "--artwork":
-                now?.artwork === "none" ? "none" : `url("${phone ? "" : "/"}${artUrl(s.id, now)}")`,
-            }),
+          "--artwork": backdrop ? `url("${backdrop}")` : "none",
         } as any
       }
     >
@@ -1285,6 +1355,26 @@ export default function Player({ phone = false }) {
                     />
                   ))}
                 </div>
+                {!phone && (
+                  <>
+                    <h4 id="menu-gradient">Show Now Playing gradient behind menu</h4>
+                    <div
+                      className="chips gradient-options"
+                      role="group"
+                      aria-labelledby="menu-gradient"
+                    >
+                      {gradientOptions.map((option) => (
+                        <button
+                          key={option}
+                          aria-pressed={menuGradient === option}
+                          onClick={() => chooseGradient(option)}
+                        >
+                          {option}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
                 <p>
                   MyMusic · {Object.keys(lists).length} playlists ·{" "}
                   {Object.values<number>(db.counts)

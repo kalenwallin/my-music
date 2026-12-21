@@ -480,6 +480,14 @@ em {
   min-width: 44px;
   gap: 6px;
 }
+.gradient-options {
+  flex-wrap: wrap;
+}
+.gradient-options button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
 .chips button svg {
   width: 16px;
   height: 16px;
@@ -945,14 +953,18 @@ svg.glyph {
   border: 0;
   box-shadow: 0 2px var(--fg);
 }
-main:has(> article > .player):not(.Light):not(.Black) {
+main[data-gradient="full"]:not(.Light, .Black),
+main[data-gradient="player"]:not(.Light, .Black) > article {
   background: #0d0b0e;
   --fg: #fff;
   --muted: #bab8bb;
 }
-/* Now playing: like Musicolet, the album art's colours fill the whole screen, under the tabs and
-   (except in the light theme, whose bars stay dark) both system bars. */
-main:has(> article > .player) {
+/* Clip the artwork to the player pane when the menu stays plain. */
+main[data-gradient="player"] > article {
+  overflow: clip;
+}
+main[data-gradient="full"],
+main[data-gradient="player"] > article {
   position: relative;
   isolation: isolate;
 }
@@ -960,7 +972,8 @@ main:has(> article > .player) {
   border-width: 0;
   padding: var(--top, 0px) 0 var(--bottom, 0px);
 }
-main:has(> article > .player)::before {
+main[data-gradient="full"]::before,
+main[data-gradient="player"] > article::before {
   content: "";
   position: absolute;
   inset: -150px;

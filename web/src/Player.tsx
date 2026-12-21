@@ -93,19 +93,86 @@ function random(a: string[]) {
   }
   return a;
 }
-function Art({ id, large = false }: { id?: string; large?: boolean }) {
+// Edited artwork carries a mark from the tag overrides: "none" hides it and any other mark
+// versions the URL, so the unversioned URL in a browser cache always stays the original.
+function artUrl(id: string, mark = "", large = false) {
+  if (mark === "none") return "";
+  return (large ? "api/cover/" : "api/art/") + id + (mark ? "?v=" + mark : "");
+}
+function Art({ id, large = false, mark }: { id?: string; large?: boolean; mark?: string }) {
+  const src = id ? artUrl(id, mark, large) : "";
   return (
     <span className="art">
       <Music2 />
-      {id && (
+      {src && (
         <img
-          key={id}
+          key={src}
           loading="lazy"
-          src={(large ? "api/cover/" : "api/art/") + id}
+          src={src}
           onError={(e) => (e.currentTarget.style.display = "none")}
         />
       )}
     </span>
+  );
+}
+// Scale a chosen picture down for the phone and return it as base64 JPEG with a preview URL.
+async function readCover(file: Blob) {
+  const picture = await createImageBitmap(file);
+  const scale = Math.min(1, 1200 / Math.max(picture.width, picture.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(picture.width * scale));
+  canvas.height = Math.max(1, Math.round(picture.height * scale));
+  canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  picture.close();
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.9));
+  if (!blob) throw Error("Could not encode the image");
+  const data = await new Promise<string>((done, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => done(String(reader.result));
+    reader.onerror = fail;
+    reader.readAsDataURL(blob);
+  });
+  return { image: data.slice(data.indexOf(",") + 1), preview: URL.createObjectURL(blob) };
+}
+function CoverEditor({
+  src,
+  change,
+  remove,
+}: {
+  src: string;
+  change: () => void;
+  remove: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  const shown = !!src && !failed;
+  return (
+    <div className="cover-edit">
+      <span className="art">
+        <Music2 />
+        {shown && <img src={src} alt="" onError={() => setFailed(true)} />}
+      </span>
+      <div>
+        <button
+          type="button"
+          aria-label="Change album art"
+          title="Change album art"
+          onClick={change}
+        >
+          <glyph.Edit />
+        </button>
+        {shown && (
+          <button
+            type="button"
+            aria-label="Remove album art"
+            title="Remove album art"
+            onClick={remove}
+          >
+            <glyph.Delete />
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 export default function Player({ phone = false }) {
@@ -126,8 +193,10 @@ export default function Player({ phone = false }) {
     }
     if (phone) {
       (window as any).returnFromCutter = returnFromCutter;
+      (window as any).loadPhotos = loadPhotos;
       return () => {
         delete (window as any).returnFromCutter;
+        delete (window as any).loadPhotos;
       };
     }
     window.addEventListener("message", close);
@@ -153,6 +222,63 @@ export default function Player({ phone = false }) {
     [artist, F] = useState("artist"),
     [msg, N] = useState("");
   const [seek, setSeek] = useState<number>();
+  // Unsaved album art in the tag editor: a new picture, or a mark ("none" removes, "" restores).
+  const [cover, setCover] = useState<{ image?: string; preview?: string; mark?: string }>();
+  const coverInput = useRef<HTMLInputElement>(null);
+  const tagForm = useRef<HTMLFormElement>(null);
+  useEffect(
+    () => () => {
+      if (cover?.preview) URL.revokeObjectURL(cover.preview);
+    },
+    [cover],
+  );
+  // The Change album art dialog over the tag editor, with the phone's newest photos.
+  const [picker, setPicker] = useState(false);
+  const [photos, setPhotos] = useState<string[]>([]);
+  async function loadPhotos() {
+    try {
+      const r = await fetch("api/photos");
+      setPhotos(r.ok ? await r.json() : []);
+    } catch {
+      setPhotos([]);
+    }
+  }
+  useEffect(() => {
+    if (!picker || !phone) return;
+    // A picture saved from Search Album Art shows up when the user comes back.
+    const refresh = () => document.visibilityState === "visible" && loadPhotos();
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [picker]);
+  function changeArt() {
+    setPicker(true);
+    if (phone) (window as any).ReactNativeWebView?.postMessage("photos");
+  }
+  async function usePhoto(id: string) {
+    try {
+      const r = await fetch("api/photo/" + id + "?full=1");
+      if (!r.ok) throw Error();
+      setCover(await readCover(await r.blob()));
+      setPicker(false);
+    } catch {
+      notice("Could not read this image");
+    }
+  }
+  function searchArt(t: Track) {
+    const form = tagForm.current ? new FormData(tagForm.current) : undefined;
+    const words = ["album", "title", "artist"]
+      .map((k) => String(form?.get(k) ?? t[k] ?? "").trim())
+      .filter((v) => v && v !== "<unknown>");
+    const url =
+      "https://www.google.com/search?" +
+      new URLSearchParams({ q: ["album art", ...words].join(" "), udm: "2" });
+    if (phone) (window as any).ReactNativeWebView?.postMessage("open:" + url);
+    else window.open(url, "_blank", "noopener");
+  }
   const [ask, setAsk] = useState<any>();
   function prompt(question: string, value = "") {
     return new Promise<string | undefined>((resolve) => setAsk({ question, value, resolve }));
@@ -210,6 +336,10 @@ export default function Player({ phone = false }) {
       }
       if (x.limit) {
         notice("Remove a queue first (20 maximum)");
+        return;
+      }
+      if (x.failed) {
+        notice(x.failed);
         return;
       }
       if (x.version !== rev.current) {
@@ -289,6 +419,7 @@ export default function Player({ phone = false }) {
   }
   function back() {
     if (ask) finish();
+    else if (picker) setPicker(false);
     else if (modal) M("");
     else if (page) go(tab);
     else if (tab !== 6) go(6);
@@ -296,7 +427,7 @@ export default function Player({ phone = false }) {
   }
   useEffect(() => {
     (window as any).backMusic = back;
-  }, [page, tab, modal, ask]);
+  }, [page, tab, modal, ask, picker]);
   const prefs = db?.settings || {};
   const all = useMemo(
     () =>
@@ -527,7 +658,10 @@ export default function Player({ phone = false }) {
       className="player"
       style={
         phone && s.id
-          ? ({ "--artwork": `url("api/art/${s.id}")` } as React.CSSProperties)
+          ? ({
+              "--artwork":
+                now?.artwork === "none" ? "none" : `url("${artUrl(s.id, now?.artwork)}")`,
+            } as React.CSSProperties)
           : undefined
       }
       onTouchStart={(e) => (swipe.current = e.touches[0].clientY)}
@@ -537,7 +671,7 @@ export default function Player({ phone = false }) {
       }}
     >
       <div className="cover" onClick={() => now && menu(s.id)}>
-        <Art id={s.id} large={phone} />
+        <Art id={s.id} large={phone} mark={now?.artwork} />
       </div>
       <div className="details">
         <b>{now?.title || "Choose a song"}</b>
@@ -752,7 +886,7 @@ export default function Player({ phone = false }) {
                   .slice(0, limit)
                   .map((n) => (
                     <button key={n} className="row" onClick={() => go(tab, n)}>
-                      <Art id={groups.get(n)![0]} />
+                      <Art id={groups.get(n)![0]} mark={map.get(groups.get(n)![0])?.artwork} />
                       <span>
                         {n}
                         <small>{groups.get(n)!.length} songs</small>
@@ -808,7 +942,7 @@ export default function Player({ phone = false }) {
                   className={"track " + (r.id === s.id ? "on" : "")}
                 >
                   <button className="row" onClick={() => play(r.id)}>
-                    <Art id={r.id} />
+                    <Art id={r.id} mark={r.artwork} />
                     <span>
                       {r.title}
                       <small>{r.artist}</small>
@@ -1013,7 +1147,7 @@ export default function Player({ phone = false }) {
         {tab !== 1 && now && (
           <div className="mini">
             <button className="row" onClick={() => go(1)}>
-              <Art id={s.id} />
+              <Art id={s.id} mark={now.artwork} />
               <span>
                 {now.title}
                 <small>{now.artist}</small>
@@ -1032,6 +1166,54 @@ export default function Player({ phone = false }) {
         ))}
       {(offline || msg || s.error) && (
         <output>{offline ? "Disconnected · Open MyMusic on your phone" : msg || s.error}</output>
+      )}
+      {picker && modal === "Edit tags" && t && (
+        <div className="shade" style={{ zIndex: 6 }} onClick={() => setPicker(false)}>
+          <section
+            className="art-picker"
+            role="dialog"
+            aria-label="Change album art"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3>Change album art</h3>
+            {phone && photos.length > 0 && (
+              <>
+                <p>Choose from recent photos:</p>
+                <div className="photos">
+                  {photos.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-label="Use this photo"
+                      onClick={() => usePhoto(id)}
+                    >
+                      <img src={"api/photo/" + id} alt="" />
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            <button
+              type="button"
+              className="art-source"
+              onClick={() => coverInput.current?.click()}
+            >
+              <glyph.Image />
+              <span>
+                {phone ? "Have Album Art in your phone?" : "Have Album Art on this computer?"}
+                <b>Select Album Art</b>
+              </span>
+            </button>
+            <hr />
+            <button type="button" className="art-source" onClick={() => searchArt(t)}>
+              <glyph.Globe />
+              <span>
+                Otherwise Download it first.
+                <b>Search Album Art</b>
+              </span>
+            </button>
+          </section>
+        </div>
       )}
       {ask && (
         <div className="shade" style={{ zIndex: 10 }}>
@@ -1058,10 +1240,27 @@ export default function Player({ phone = false }) {
       {modal && (
         <div className="shade" onClick={() => M("")}>
           <section className="dialog" onClick={(e) => e.stopPropagation()}>
-            <header>
-              <b>{modal === "Song" ? t?.title : modal}</b>
-              {btn(X, "Close", () => M(""))}
-            </header>
+            {modal === "Edit tags" ? (
+              // The check submits the tag form below, so Enter in a field still saves.
+              <header className="back">
+                {btn(ArrowLeft, "Back", () => M(""))}
+                <b>{modal}</b>
+                <button
+                  type="submit"
+                  form="edit-tags"
+                  className="on"
+                  aria-label="Save tags"
+                  title="Save tags"
+                >
+                  <Check />
+                </button>
+              </header>
+            ) : (
+              <header>
+                <b>{modal === "Song" ? t?.title : modal}</b>
+                {btn(X, "Close", () => M(""))}
+              </header>
+            )}
             {modal === "Enable Mac audio" &&
               line(Play, "Enable playback in this browser", () => {
                 audio.current?.play();
@@ -1217,7 +1416,11 @@ export default function Player({ phone = false }) {
                     {line(X, "Remove from this list", () => change(0))}
                   </>
                 )}
-                {line(Tag, "Edit tags", () => M("Edit tags"))}
+                {line(Tag, "Edit tags", () => {
+                  setCover(undefined);
+                  setPicker(false);
+                  M("Edit tags");
+                })}
                 {line(AudioLines, "Audio cutter", async () => {
                   const state = await send("pause");
                   if (!state || state.playing) {
@@ -1359,15 +1562,54 @@ export default function Player({ phone = false }) {
             )}
             {modal === "Edit tags" && t && (
               <form
+                ref={tagForm}
+                id="edit-tags"
                 onSubmit={(e) => {
                   e.preventDefault();
+                  const value: Record<string, unknown> = Object.fromEntries(
+                    new FormData(e.currentTarget),
+                  );
+                  const mark = cover ? cover.mark : t.artwork;
+                  if (mark) value.artwork = mark;
                   send("tags", {
                     name: selected,
-                    value: Object.fromEntries(new FormData(e.currentTarget)),
+                    value,
+                    ...(cover?.image ? { artwork: cover.image } : {}),
                   });
                   M("");
                 }}
               >
+                <CoverEditor
+                  src={cover?.preview || artUrl(selected, cover ? cover.mark : t.artwork, true)}
+                  change={changeArt}
+                  remove={() => setCover({ mark: "none" })}
+                />
+                <input
+                  ref={coverInput}
+                  hidden
+                  type="file"
+                  accept="image/*"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.currentTarget.value = "";
+                    if (!file) return;
+                    try {
+                      setCover(await readCover(file));
+                      setPicker(false);
+                    } catch {
+                      notice("Could not read this image");
+                    }
+                  }}
+                />
+                {(cover ? !!cover.preview || cover.mark === "none" : !!t.artwork) && (
+                  <button
+                    type="button"
+                    className="restore-art"
+                    onClick={() => setCover({ mark: "" })}
+                  >
+                    Restore original album art
+                  </button>
+                )}
                 {fields.map((k) => (
                   <label key={k}>
                     {k}
@@ -1375,7 +1617,6 @@ export default function Player({ phone = false }) {
                   </label>
                 ))}
                 <p>Saved in MyMusic on both devices. Original files stay unchanged.</p>
-                <button className="save">Save tags</button>
               </form>
             )}
           </section>

@@ -382,8 +382,19 @@ em {
 .dialog header {
   position: sticky;
   top: 0;
+  /* Stay above positioned content that scrolls under it, like the tag editor's artwork. */
+  z-index: 1;
   background: inherit;
   padding-left: 22px;
+}
+/* Edit tags: back arrow on the left, aligned like the close or save icon on the right. */
+.dialog header.back {
+  padding-left: 12px;
+}
+@media (max-width: 930px) {
+  .dialog header.back {
+    padding-left: 8px;
+  }
 }
 .dialog .row {
   min-height: 47px;
@@ -421,6 +432,142 @@ label input:focus-visible {
 }
 label:has(> input:focus-visible) {
   color: var(--accent);
+}
+/* Album art in the tag editor, with round edit and remove buttons over its centre. */
+.cover-edit {
+  position: relative;
+  width: min(220px, calc(100% - 44px));
+  margin: 10px auto 0;
+}
+.cover-edit .art {
+  width: 100%;
+  border-radius: 0;
+}
+.cover-edit .art > svg {
+  width: 25%;
+  height: 25%;
+}
+.cover-edit > div {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.cover-edit > div button {
+  width: 48px;
+  height: 48px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: #000a;
+  color: #fff;
+}
+.cover-edit svg.glyph {
+  fill: currentColor;
+  stroke: none;
+  width: 24px;
+  height: 24px;
+}
+@media (hover: hover) {
+  .cover-edit > div button:hover {
+    background: #000d;
+  }
+}
+/* Change album art: sizes follow Musicolet's dialog in dp, text in sp. */
+.art-picker {
+  width: min(87%, 400px);
+  max-height: 90%;
+  overflow: auto;
+  background: #323232;
+  color: #fff;
+  border-radius: 8px;
+  padding: 24px 0 30px;
+  box-shadow: 0 22px 70px #0006;
+}
+.Light .art-picker {
+  background: var(--panel);
+  color: var(--fg);
+}
+.art-picker h3 {
+  margin: 0 24px;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.327;
+}
+.art-picker p {
+  margin: 20px 24px 0;
+  font-size: 14px;
+  line-height: 1.327;
+  color: color-mix(in srgb, currentColor 80%, transparent);
+}
+.art-picker .photos {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+  padding: 0 24px 0 32px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.art-picker .photos button {
+  width: 64px;
+  height: 64px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: #0003;
+}
+.art-picker .photos img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.art-source {
+  margin: 0 24px;
+  max-width: calc(100% - 48px);
+  min-height: 44px;
+  padding: 4px 16px 4px 15px;
+  justify-content: flex-start;
+  gap: 12px;
+  border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  border-radius: 2px;
+  color: inherit;
+}
+.art-picker h3 + .art-source,
+.art-picker .photos + .art-source {
+  margin-top: 23px;
+}
+.art-picker .art-source svg.glyph {
+  fill: var(--accent);
+  stroke: none;
+  width: 24px;
+  height: 24px;
+}
+.art-source span {
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+.art-source b {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.0892em;
+}
+.art-picker hr {
+  height: 1px;
+  margin: 14px 24px;
+  border: 0;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.restore-art {
+  margin: 6px auto 0;
+  min-height: 40px;
+  color: var(--accent);
+  font-size: 14px;
 }
 .dialog.ask {
   padding: 22px 22px 18px;

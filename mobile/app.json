@@ -1,1 +1,1 @@
-{"expo":{"name":"MyMusic","slug":"mymusic","android":{"package":"com.kalenwallin.mymusic","permissions":["READ_MEDIA_AUDIO","FOREGROUND_SERVICE","FOREGROUND_SERVICE_MEDIA_PLAYBACK","WAKE_LOCK","READ_EXTERNAL_STORAGE"]}}}
+{"expo":{"name":"MyMusic","slug":"mymusic","android":{"package":"com.kalenwallin.mymusic","permissions":["READ_MEDIA_AUDIO","READ_MEDIA_IMAGES","FOREGROUND_SERVICE","FOREGROUND_SERVICE_MEDIA_PLAYBACK","WAKE_LOCK","READ_EXTERNAL_STORAGE"]}}}

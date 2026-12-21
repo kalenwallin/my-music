@@ -5,6 +5,7 @@ import android.media.*
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import com.kyant.taglib.Picture
 import com.kyant.taglib.TagLib
 import org.json.JSONObject
 import java.io.File
@@ -66,6 +67,13 @@ fun Music.exportTrack(c:JSONObject){
                 if(value.isBlank())tags.remove(key) else tags[key]=arrayOf(value)
             }
             check(TagLib.savePropertyMap(file.descriptor(ParcelFileDescriptor.MODE_READ_WRITE),tags))
+            val mark=covers[c.getString("name")]
+            val art=artwork(c.getString("name"))
+            if(mark=="none"||art!=null){
+                val pictures=if(art==null)emptyArray() else arrayOf(Picture(art,"","Front Cover",imageType(art)!!))
+                if(!TagLib.savePictures(file.descriptor(ParcelFileDescriptor.MODE_READ_WRITE),pictures))
+                    android.util.Log.w("MyMusic","This format kept its original artwork")
+            }
             check(TagLib.getAudioProperties(file.descriptor())!=null)
         }
         val record=ContentValues().apply{

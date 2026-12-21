@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
-import { PermissionsAndroid as P, Platform, BackHandler, Button } from "react-native";
+import { PermissionsAndroid as P, Platform, BackHandler, Button, Linking } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import Cutter from "./Cutter";
@@ -23,6 +23,13 @@ export default function App() {
   useEffect(() => {
     start();
   }, []);
+  // The album art picker shows recent photos once the user allows photo access.
+  async function photos() {
+    await P.request(
+      +Platform.Version >= 33 ? P.PERMISSIONS.READ_MEDIA_IMAGES : P.PERMISSIONS.READ_EXTERNAL_STORAGE,
+    ).catch(() => undefined);
+    ref.current?.injectJavaScript("window.loadPhotos?.();true;");
+  }
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       ref.current?.injectJavaScript("window.backMusic?.();true");
@@ -43,6 +50,10 @@ export default function App() {
             onMessage={({ nativeEvent: { data } }) => {
               if (data === "exit") BackHandler.exitApp();
               else if (/^cut:[0-9]+$/.test(data)) cut(data.slice(4));
+              else if (data === "photos") void photos();
+              // Search Album Art opens a Google image search in the browser.
+              else if (data.startsWith("open:https://www.google.com/search?"))
+                void Linking.openURL(data.slice(5));
             }}
           />
         ) : (

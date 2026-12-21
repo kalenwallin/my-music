@@ -20,6 +20,8 @@ class Music:Service(){
  val library=MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
  val card by lazy{NowPlaying(this)}
  val info=ConcurrentHashMap<String,JSONObject>()
+ // Artwork edits: "none" hides the art, any other mark versions a picture in filesDir/artwork.
+ val covers=ConcurrentHashMap<String,String>()
  @Volatile var libraryRevision=0L
  var tracks="[]"
  lateinit var db:JSONObject
@@ -52,6 +54,19 @@ class Music:Service(){
    }
    lastBackup=today
    dir.listFiles()?.filter{it.name.matches(Regex("[0-9-]+[.]json"))}?.sortedByDescending{it.name}?.drop(14)?.forEach{it.delete()}
+ }
+ fun indexCovers(){
+   val tags=db.optJSONObject("tags")?:JSONObject()
+   val marks=HashMap<String,String>()
+   for(k in tags.keys())tags.optJSONObject(k)?.optString("artwork")?.takeIf{it.isNotEmpty()}?.let{marks[k]=it}
+   covers.keys.retainAll(marks.keys)
+   covers.putAll(marks)
+ }
+ fun artworkFile(key:String)=File(filesDir,"artwork/$key")
+ fun artwork(key:String):ByteArray?{
+   val mark=covers[key]
+   if(mark==null||mark=="none")return null
+   return runCatching{artworkFile(key).readBytes()}.getOrNull()?.takeIf{imageType(it)!=null}
  }
  fun save(){
    val data=db.toString()
@@ -96,6 +111,7 @@ class Music:Service(){
      db.put("migration",missing)
      save()
    }
+   indexCovers()
    pos=queue?.optInt("pos")?:0
    val snapshot=db.toString();writer.execute{runCatching{backup(snapshot)}}
  }
@@ -248,10 +264,30 @@ class Music:Service(){
          "restore"->{
            val data=c.getJSONObject("value")
            for(k in listOf("lists","counts","queues","tags","settings","recent"))data.getJSONObject(k)
-           playing=false;release();db=data;pos=queue?.optInt("pos")?:0;load()
+           playing=false;release();db=data;indexCovers();pos=queue?.optInt("pos")?:0;load()
          }
          "list"->{if(c.has("old"))lists.remove(c.getString("old"));if(c.has("ids"))lists.put(n,c.getJSONArray("ids"))else lists.remove(n)}
-         "tags"->db.getJSONObject("tags").put(n,c.getJSONObject("value"))
+         "tags"->{
+           val value=c.getJSONObject("value")
+           val file=artworkFile(n)
+           if(c.has("artwork")){
+             val data=runCatching{android.util.Base64.decode(c.getString("artwork"),android.util.Base64.DEFAULT)}.getOrNull()
+             val target=AtomicFile(file)
+             val saved=data!=null&&imageType(data)!=null&&runCatching{
+               file.parentFile!!.mkdirs()
+               val out=target.startWrite()
+               try{out.write(data);target.finishWrite(out)}catch(e:Exception){target.failWrite(out);throw e}
+             }.isSuccess
+             if(!saved)return """{"failed":"Could not save this image"}"""
+             value.put("artwork",System.currentTimeMillis().toString())
+           }else{
+             val mark=value.optString("artwork")
+             if(mark!="none"&&mark!=covers[n])value.remove("artwork")
+             if(!value.has("artwork")||mark=="none")file.delete()
+           }
+           db.getJSONObject("tags").put(n,value)
+           indexCovers()
+         }
          "settings"->{
            val updated=c.getJSONObject("value")
            // Repeat and crossfade are read at the transition. Keep the current
@@ -350,13 +386,19 @@ class Music:Service(){
        if(fullCover||path.startsWith("art/")||path.startsWith("audio/")){
          val file=files[key]?:return fail(Response.Status.NOT_FOUND)
          if(fullCover||path.startsWith("art/")){
+           // Clients add ?v= only for edited artwork, so cached unversioned URLs always hold the original.
+           if(s.parameters.containsKey("v")){
+             if(covers[key]=="none")return fail(Response.Status.NOT_FOUND)
+             val custom=artwork(key)
+             if(custom!=null)return newFixedLengthResponse(Response.Status.OK,imageType(custom),custom.inputStream(),custom.size.toLong()).apply{addHeader("Cache-Control","private, max-age=86400")}
+           }
            if(fullCover){
              val picture=runCatching{
                val reader=MediaMetadataRetriever()
                try{reader.setDataSource(file.path);reader.embeddedPicture}finally{reader.release()}
              }.getOrNull()
-             if(picture!=null && picture.size>4){
-               val type=when(picture[0].toInt() and 255){137->"image/png";255->"image/jpeg";82->"image/webp";else->null}
+             if(picture!=null){
+               val type=imageType(picture)
                if(type!=null)return newFixedLengthResponse(Response.Status.OK,type,picture.inputStream(),picture.size.toLong()).apply{addHeader("Cache-Control","private, max-age=86400")}
              }
            }
@@ -377,6 +419,32 @@ class Music:Service(){
            addHeader("Accept-Ranges","bytes")
            if(range!=null)addHeader("Content-Range","bytes $start-$last/$total")
          }
+       }
+       // Recent photos for the album art picker stay on the phone: the paired Mac cannot read them.
+       if(path=="photos"||path.startsWith("photo/")){
+         if(!local)return fail(Response.Status.FORBIDDEN)
+         val images=MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+         if(path=="photos"){
+           val ids=JSONArray()
+           runCatching{
+             contentResolver.query(images,arrayOf("_id"),null,null,"date_added DESC, _id DESC")?.use{c->
+               while(ids.length()<4&&c.moveToNext())ids.put(c.getString(0))
+             }
+           }
+           return newFixedLengthResponse(Response.Status.OK,"application/json",ids.toString()).apply{addHeader("Cache-Control","no-store")}
+         }
+         val uri=ContentUris.withAppendedId(images,key.toLongOrNull()?:return fail(Response.Status.NOT_FOUND))
+         val full=s.parameters.containsKey("full")
+         val data=runCatching{
+           val bitmap=if(full)android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(contentResolver,uri)){decoder,info,_->
+             // Camera photos can be 100 MP. Decode at album art size so the WebView never holds the original.
+             val scale=minOf(1f,1200f/maxOf(info.size.width,info.size.height))
+             decoder.setTargetSize(maxOf(1,(info.size.width*scale).toInt()),maxOf(1,(info.size.height*scale).toInt()))
+             decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+           }else contentResolver.loadThumbnail(uri,android.util.Size(192,192),null)
+           ByteArrayOutputStream().apply{bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,if(full)92 else 85,this)}.toByteArray()
+         }.getOrNull()?:return fail(Response.Status.NOT_FOUND)
+         return newFixedLengthResponse(Response.Status.OK,"image/jpeg",data.inputStream(),data.size.toLong()).apply{addHeader("Cache-Control","no-store")}
        }
        if(path.startsWith("replace/")){
          if(s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)
@@ -409,3 +477,4 @@ class Music:Service(){
    }
  }
 }
+fun imageType(data:ByteArray)=if(data.size<=4)null else when(data[0].toInt() and 255){137->"image/png";255->"image/jpeg";82->"image/webp";else->null}

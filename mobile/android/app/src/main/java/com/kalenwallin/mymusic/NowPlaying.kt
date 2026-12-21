@@ -69,16 +69,27 @@ class NowPlaying(private val service:Music){
     fun update(){
         if(closed)return
         val key=service.id
-        if(current!=key){
-            current=key;cover=null;colors=defaultColors
-            if(key.isNotEmpty())worker.execute{
+        val mark=service.covers[key]
+        val art="$key#$mark"
+        if(current!=art){
+            current=art;cover=null;colors=defaultColors
+            if(key.isNotEmpty()&&mark!="none")worker.execute{
                 val bitmap=runCatching{
-                    val uri=ContentUris.withAppendedId(service.library,key.toLong())
-                    service.contentResolver.loadThumbnail(uri,android.util.Size(240,240),null).copy(Bitmap.Config.ARGB_8888,false)
+                    val custom=service.artwork(key)
+                    (if(custom!=null){
+                        val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                        BitmapFactory.decodeByteArray(custom,0,custom.size,bounds)
+                        var sample=1
+                        while(minOf(bounds.outWidth,bounds.outHeight)/(sample*2)>=240)sample*=2
+                        BitmapFactory.decodeByteArray(custom,0,custom.size,BitmapFactory.Options().apply{inSampleSize=sample})!!
+                    }else{
+                        val uri=ContentUris.withAppendedId(service.library,key.toLong())
+                        service.contentResolver.loadThumbnail(uri,android.util.Size(240,240),null)
+                    }).copy(Bitmap.Config.ARGB_8888,false)
                 }.getOrNull()
                 if(bitmap!=null){
                     val theme=palette(bitmap)
-                    service.main.post{if(!closed&&key==current){cover=bitmap;colors=theme;update()}}
+                    service.main.post{if(!closed&&art==current){cover=bitmap;colors=theme;update()}}
                 }
             }
         }

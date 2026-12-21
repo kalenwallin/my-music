@@ -422,6 +422,9 @@ em {
   width: 25%;
   height: 25%;
 }
+.cover:has(img) {
+  cursor: zoom-in;
+}
 .details {
   width: 95%;
   text-align: center;
@@ -725,7 +728,8 @@ em {
   z-index: 6;
   display: grid;
   place-items: center;
-  padding: 16px;
+  /* Equal top and bottom room keeps the picture centred above the Save button. */
+  padding: calc(80px + var(--top, 0px)) 16px calc(80px + var(--bottom, 0px));
   background: #000e;
   cursor: zoom-out;
 }
@@ -733,6 +737,23 @@ em {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
+}
+.art-view .art-save {
+  position: absolute;
+  left: 50%;
+  bottom: calc(24px + var(--bottom, 0px));
+  transform: translateX(-50%);
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 1px solid #fff9;
+  border-radius: 20px;
+  background: #0008;
+  color: #fff;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.art-view .art-save:disabled {
+  opacity: 0.6;
 }
 p,
 label {

@@ -81,7 +81,6 @@ export function SongInfo({
   lastPlayed,
   cover,
   zoom,
-  setZoom,
   open,
   edit,
   close,
@@ -90,8 +89,7 @@ export function SongInfo({
   plays: number;
   lastPlayed?: number;
   cover: string;
-  zoom: boolean;
-  setZoom: (zoom: boolean) => void;
+  zoom: () => void;
   open: (link: InfoLink) => void;
   edit: () => void;
   close: () => void;
@@ -154,7 +152,7 @@ export function SongInfo({
             className="art"
             aria-label="View album art"
             disabled={!art}
-            onClick={() => setZoom(true)}
+            onClick={zoom}
           >
             <Music2 />
             {art && <img src={cover} alt="" onError={() => setArt(false)} />}
@@ -219,11 +217,6 @@ export function SongInfo({
           Done
         </button>
       </div>
-      {zoom && art && (
-        <div className="art-view" onClick={() => setZoom(false)}>
-          <img src={cover} alt="Album art" />
-        </div>
-      )}
     </>
   );
 }

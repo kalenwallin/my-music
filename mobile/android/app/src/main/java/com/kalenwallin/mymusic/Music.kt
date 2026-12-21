@@ -556,16 +556,29 @@ class Music:Service(){
      scan();importData(state);libraryReady=true;main.post{report()}
    }
  }
- // Publish only complete posters. Run on the HTTP worker, away from playback.
+ private fun imageBounds(bytes:ByteArray)=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}.also{
+   android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,it)
+ }
  private fun savePoster(encoded:String){
    val bytes=android.util.Base64.decode(encoded,android.util.Base64.NO_WRAP)
-   val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
-   android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+   val bounds=imageBounds(bytes)
    require(bounds.outMimeType=="image/png" && bounds.outWidth==1080 && bounds.outHeight in 712..1560)
+   savePicture(bytes,"MyMusic-Most-played-${System.currentTimeMillis()}.png","image/png")
+ }
+ // Album art is saved as the player shows it, so edited artwork too. MediaStore numbers repeated names.
+ private fun saveArt(encoded:String,name:String){
+   val bytes=android.util.Base64.decode(encoded,android.util.Base64.NO_WRAP)
+   val type=requireNotNull(imageType(bytes))
+   require(imageBounds(bytes).outWidth>0)
+   val file=name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"),"_").trim().take(120).ifEmpty{"Album art"}
+   savePicture(bytes,"$file.${if(type=="image/jpeg")"jpg" else type.substringAfter('/')}",type)
+ }
+ // Publish only complete pictures. Run on the HTTP worker, away from playback.
+ private fun savePicture(bytes:ByteArray,name:String,type:String){
    val values=ContentValues().apply{
-     put(MediaStore.MediaColumns.DISPLAY_NAME,"MyMusic-Most-played-${System.currentTimeMillis()}.png")
+     put(MediaStore.MediaColumns.DISPLAY_NAME,name)
      put(MediaStore.MediaColumns.RELATIVE_PATH,"Pictures/MyMusic")
-     put(MediaStore.MediaColumns.MIME_TYPE,"image/png")
+     put(MediaStore.MediaColumns.MIME_TYPE,type)
      put(MediaStore.MediaColumns.IS_PENDING,1)
    }
    val uri=contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)!!
@@ -687,6 +700,12 @@ class Music:Service(){
          "poster"->{
            if(!local || s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)
            savePoster(JSONObject(body.getValue("postData")).getString("png"))
+           """{"saved":true}"""
+         }
+         "save-art"->{
+           if(!local || s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)
+           val cmd=JSONObject(body.getValue("postData"))
+           saveArt(cmd.getString("image"),cmd.getString("name"))
            """{"saved":true}"""
          }
          "preview"->{

@@ -316,9 +316,11 @@ export default function Player({ phone = false }) {
   );
   // The Change album art dialog over the tag editor, with the phone's newest photos.
   const [picker, setPicker] = useState(false);
-  // Song info's full-size album art, closed by Back before the dialog.
-  const [zoom, setZoom] = useState(false);
-  useEffect(() => setZoom(false), [modal, selected]);
+  // Full-size album art from Song info or Now playing's cover, closed by Back before any dialog.
+  // Now playing's follows the playing song.
+  const [zoom, setZoom] = useState<"" | "info" | "now">("");
+  useEffect(() => setZoom(""), [modal, selected]);
+  const [savingArt, setSavingArt] = useState(false);
   // Filters the playlists in the Add to playlists dialog.
   const [find, setFind] = useState("");
   useEffect(() => setFind(""), [modal]);
@@ -404,6 +406,41 @@ export default function Player({ phone = false }) {
   function notice(m: string) {
     N(m);
     setTimeout(() => N(""), 4000);
+  }
+  // Saves the full-size art being viewed, as shown: the phone adds it to Pictures/MyMusic and the
+  // Mac downloads it. Files are named "Artist - Album".
+  async function saveArt(src: string, song?: Track) {
+    setSavingArt(true);
+    try {
+      const r = await fetch(src);
+      if (!r.ok) throw Error();
+      const blob = await r.blob();
+      const name =
+        [song?.artist, song?.album || song?.title]
+          .filter((v) => v && v !== "<unknown>")
+          .join(" - ") || "Album art";
+      if (phone) {
+        const image = await new Promise<string>((done, fail) => {
+          const reader = new FileReader();
+          reader.onload = () => done(String(reader.result).split(",")[1]);
+          reader.onerror = fail;
+          reader.readAsDataURL(blob);
+        });
+        if (!(await api("save-art", { image, name })).saved) throw Error();
+        notice("Saved to Pictures/MyMusic");
+      } else {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = name + "." + ({ "image/png": "png", "image/webp": "webp" }[blob.type] || "jpg");
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        notice("Download started");
+      }
+    } catch {
+      notice("Could not save album art. Try again.");
+    } finally {
+      setSavingArt(false);
+    }
   }
   // Save the edit in MyMusic first, then ask the phone to write it into the song file.
   async function saveTags(id: string, args: Record<string, unknown>) {
@@ -528,7 +565,7 @@ export default function Player({ phone = false }) {
   function back() {
     if (ask) finish();
     else if (picker) setPicker(false);
-    else if (zoom) setZoom(false);
+    else if (zoom) setZoom("");
     else if (modal === "Excluded folders" && folderBack.current?.()) return;
     else if (modal) M("");
     else if (page) go(tab);
@@ -947,7 +984,11 @@ export default function Player({ phone = false }) {
         if (Math.abs(d) > 85) send(d > 0 ? "next" : "prev");
       }}
     >
-      <div className="cover" onClick={() => now && menu(s.id)}>
+      <div
+        className="cover"
+        // Only a loaded picture opens, so a song without art shows no empty view.
+        onClick={(e) => e.currentTarget.querySelector("img")?.naturalWidth && setZoom("now")}
+      >
         <Art id={s.id} large={phone || tab === 1} t={now} />
       </div>
       <div className="details">
@@ -2036,8 +2077,7 @@ export default function Player({ phone = false }) {
                 plays={db.counts[selected] || 0}
                 lastPlayed={db.recent[selected]}
                 cover={artUrl(selected, t, true)}
-                zoom={zoom}
-                setZoom={setZoom}
+                zoom={() => setZoom("info")}
                 open={(link) => {
                   if (link === "folder") go(5, t.folder);
                   else if (link === "album") go(2, t.album?.trim() || "Unknown");
@@ -2109,6 +2149,27 @@ export default function Player({ phone = false }) {
               </form>
             )}
           </section>
+        </div>
+      )}
+      {zoom && (
+        <div className="art-view" onClick={() => setZoom("")}>
+          <img
+            src={zoom === "now" ? artUrl(s.id, now, true) : artUrl(selected, t, true)}
+            alt="Album art"
+            onError={() => setZoom("")}
+          />
+          <button
+            type="button"
+            className="art-save"
+            disabled={savingArt}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (zoom === "now") void saveArt(artUrl(s.id, now, true), now);
+              else void saveArt(artUrl(selected, t, true), t);
+            }}
+          >
+            {savingArt ? "Saving…" : phone ? "Save to gallery" : "Download"}
+          </button>
         </div>
       )}
     </main>

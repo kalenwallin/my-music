@@ -770,8 +770,7 @@ export default function Editor({ mobile = false, song = {} }) {
             ) : modal === "confirm" ? (
               <>
                 <p>
-                  This overwrites {track.name} with the edited audio. This cannot be undone. Artwork
-                  and some tags may be lost.
+                  This overwrites {track.name} with the edited audio. This cannot be undone. Some tags may be lost.
                 </p>
                 {track.libraryId && (
                   <small>

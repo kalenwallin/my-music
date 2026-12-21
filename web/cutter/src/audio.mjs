@@ -49,7 +49,7 @@ export function edit(blocks, i, a, z, action) {
   if (!next.length) throw Error("Keep some audio in your track");
   return next;
 }
-export function renderArgs(input, output, blocks, ext) {
+export function renderArgs(input, output, blocks, ext, copyArt = false) {
   if (
     !Object.hasOwn(formats, ext) ||
     !Array.isArray(blocks) ||
@@ -106,6 +106,7 @@ export function renderArgs(input, output, blocks, ext) {
     graph,
     "-map",
     "[edited]",
+    ...(copyArt ? ["-map", "0:v?", "-c:v", "copy", "-disposition:v", "attached_pic"] : []),
     "-map_metadata",
     "0",
     "-map_chapters",

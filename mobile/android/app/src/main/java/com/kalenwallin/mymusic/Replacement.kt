@@ -122,6 +122,32 @@ object Replacement {
         } finally { if (!keep) backup.delete() }
     }
 
+    private fun preserveArtwork(source: File, edited: File) {
+        val pictures = TagLib.getPictures(source.descriptor()) ?: emptyArray<Picture>()
+        if (pictures.isEmpty()) {
+            // Android can sometimes read a cover even when TagLib doesn't recognize the format.
+            fun cover(file: File): ByteArray? {
+                val reader = android.media.MediaMetadataRetriever()
+                return try {
+                    reader.setDataSource(file.path)
+                    reader.embeddedPicture
+                } finally { reader.release() }
+            }
+            val original = cover(source) ?: return
+            check(original.contentEquals(cover(edited))) { "Could not preserve album art. Original unchanged." }
+            return
+        }
+        fun matches(): Boolean {
+            val saved = TagLib.getPictures(edited.descriptor()).orEmpty()
+            return saved.size == pictures.size && pictures.indices.all {
+                pictures[it].data.contentEquals(saved[it].data)
+            }
+        }
+        if (matches()) return
+        check(TagLib.savePictures(edited.descriptor(android.os.ParcelFileDescriptor.MODE_READ_WRITE), pictures) &&
+            matches()) { "Could not preserve album art. Original unchanged." }
+    }
+
     fun save(service: Music, id: String, headers: Map<String,String>, input: InputStream, local: Boolean) {
         check(busy.compareAndSet(false,true)) { "Another replacement is in progress." }
         try {
@@ -150,8 +176,9 @@ object Replacement {
                         }
                     }
                 }
+                check(local || edited.hash() == headers["x-edited"]) { "Upload verification failed." }
+                preserveArtwork(source,edited)
                 val digest = edited.hash()
-                check(local || digest == headers["x-edited"]) { "Upload verification failed." }
                 checkAudio(edited,"Invalid audio export.")
                 authorize(service,uri,source.name)
                 commit(service,uri,source,edited,digest,expected,changed)

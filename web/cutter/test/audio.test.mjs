@@ -86,3 +86,20 @@ test("rendered PCM excludes both gaps and applies fades only to the middle block
     );
   }
 });
+
+test("replacement keeps the embedded picture byte for byte", (t) => {
+  const dir = mkdtempSync(tmpdir() + "/cutter-art-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ff = (...args) => execFileSync("ffmpeg", ["-v", "error", ...args]);
+  const picture = (path) => ff("-i", path, "-map", "0:v:0", "-c", "copy", "-f", "image2pipe", "-");
+  for (const ext of ["mp3", "flac", "m4a"]) {
+    const input = dir + "/source." + ext;
+    const output = dir + "/cut." + ext;
+    ff("-f", "lavfi", "-i", "sine=d=2", "-f", "lavfi", "-i", "color=red:s=64x64:d=0.04",
+      "-map", "0:a", "-map", "1:v", "-c:v", "mjpeg", "-disposition:v", "attached_pic", input);
+    ff(...renderArgs(input, output, [block(0, 1)], ext, true));
+    const original = picture(input);
+    assert.ok(original.length > 0);
+    assert.deepEqual(picture(output), original);
+  }
+});

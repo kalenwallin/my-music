@@ -117,7 +117,7 @@ export async function api(req, res, next) {
       body: req,
       duplex: "half",
     }).formData();
-    const { op, id, blocks, ext, replace } = JSON.parse(form.get("info"));
+    const { op, id, blocks, ext, replace, library } = JSON.parse(form.get("info"));
     if (op === "list") return res.end(JSON.stringify(await list()));
     const input = dir + "/source";
     const f = files.get(id);
@@ -144,7 +144,7 @@ export async function api(req, res, next) {
       "-nostdin",
       "-v",
       "error",
-      ...renderArgs(input, output, blocks, ext),
+      ...renderArgs(input, output, blocks, ext, replace && (!library || !!f)),
     );
     const data = await readFile(output);
     if (!data.length) throw Error("Empty result");

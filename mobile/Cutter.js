@@ -53,7 +53,7 @@ export default function Cutter({ songId, close }) {
         const { path, name } = file.current;
         if (replace && extension(name) !== ext) throw Error("Format mismatch");
         const output = path + ".edited." + ext;
-        const session = await FFmpegKit.executeWithArguments(renderArgs(path, output, blocks, ext));
+        const session = await FFmpegKit.executeWithArguments(renderArgs(path, output, blocks, ext, replace && !file.current.libraryId));
         if (!ReturnCode.isSuccess(await session.getReturnCode()))
           throw Error("Cannot encode this track. Try WAV.");
         if (replace && file.current.libraryId) {

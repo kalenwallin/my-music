@@ -215,6 +215,9 @@ class Music:Service(){
    card.update()
    session.setPlaybackState(PlaybackState.Builder().setActions(823L or 512L).setState(if(playing)3 else 2,pos.toLong(),1f).build())
  }
+ // The track gain from Read/Calculate RG, else the song file's tag.
+ fun trackVolume(song:String)=db.optJSONObject("gains")?.optJSONObject(song)?.takeIf{it.has("track")}?.let{volume(it.optDouble("track"))}
+   ?:files[song]?.gain()?:1f
  var tail:MediaPlayer?=null
  var gain=1f
  var previousGain=1f
@@ -260,7 +263,7 @@ class Music:Service(){
      val player=MediaPlayer()
      mp=player
      player.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK)
-     gain=if(settings.optBoolean("normalize"))files[id]?.gain()?:1f else 1f
+     gain=if(settings.optBoolean("normalize"))trackVolume(id) else 1f
      player.setVolume(gain,gain)
      player.setDataSource(this,ContentUris.withAppendedId(library,id.toLong()))
      player.setOnPreparedListener{
@@ -668,6 +671,18 @@ class Music:Service(){
        if(path.startsWith("info/")){
          val file=files[key]?:return fail(Response.Status.NOT_FOUND)
          return newFixedLengthResponse(Response.Status.OK,"application/json; charset=utf-8",songDetails(file).toString()).apply{addHeader("Cache-Control","no-store")}
+       }
+       if(path.startsWith("gain/")){
+         if(s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)
+         val body=HashMap<String,String>()
+         s.parseBody(body)
+         val cmd=JSONObject(body["postData"]?:"{}")
+         val album=cmd.optJSONArray("album")?.let{a->(0 until a.length()).map{a.getString(it)}}
+         val json=runCatching{ReplayGain.calculate(this@Music,key,album,cmd.optBoolean("reload"),cmd.optBoolean("tags"))}.getOrElse{
+           android.util.Log.w("MyMusic","ReplayGain failed",it)
+           JSONObject().put("error",if(it is IllegalStateException)it.message else "Could not calculate ReplayGain.")
+         }
+         return newFixedLengthResponse(Response.Status.OK,"application/json",json.toString())
        }
        if(path.startsWith("write/")){
          if(s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)

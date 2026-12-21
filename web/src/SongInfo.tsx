@@ -18,6 +18,8 @@ type Details = {
   albumGain?: string;
 };
 export type InfoLink = "folder" | "album" | "artist" | "album_artist" | "composer" | "genre";
+// What Read/Calculate RG stored on the phone. It takes precedence over the file's tags.
+export type Gains = { track?: number; album?: number };
 
 const unknown = "[unknown]";
 const codecs: Record<string, string> = {
@@ -74,23 +76,29 @@ function trackNumber(value = "") {
 const known = (value?: string | number) =>
   value === undefined || value === "" || value === "0" || value === 0 ? undefined : String(value);
 const gain = (value?: string) => (value ? (/db$/i.test(value) ? value : value + " dB") : unknown);
+export const decibels = (value?: number | null) =>
+  typeof value === "number" ? value.toFixed(2) + " dB" : unknown;
 
 export function SongInfo({
   t,
   plays,
   lastPlayed,
+  gains,
   cover,
   zoom,
   open,
+  calculate,
   edit,
   close,
 }: {
   t: Track;
   plays: number;
   lastPlayed?: number;
+  gains?: Gains;
   cover: string;
   zoom: () => void;
   open: (link: InfoLink) => void;
+  calculate: () => void;
   edit: () => void;
   close: () => void;
 }) {
@@ -193,15 +201,22 @@ export function SongInfo({
         <hr />
         {field(
           "ReplayGain",
-          details === undefined ? (
-            "…"
-          ) : (
-            <>
-              Track gain = {gain(details?.trackGain)}
-              <br />
-              Album gain = {gain(details?.albumGain)}
-            </>
-          ),
+          <>
+            {details === undefined ? (
+              "…"
+            ) : (
+              <>
+                Track gain ={" "}
+                {gains?.track !== undefined ? decibels(gains.track) : gain(details?.trackGain)}
+                <br />
+                Album gain ={" "}
+                {gains?.album !== undefined ? decibels(gains.album) : gain(details?.albumGain)}
+              </>
+            )}
+            <button type="button" className="text-action" onClick={calculate}>
+              Read/Calculate RG
+            </button>
+          </>,
         )}
         <hr />
         {field("Date added to library", +t.date_added ? date(+t.date_added * 1000) : unknown)}
@@ -218,5 +233,125 @@ export function SongInfo({
         </button>
       </div>
     </>
+  );
+}
+
+export type GainChoice = { album: boolean; reload: boolean; tags: boolean };
+const choiceKey = "readReplayGain";
+// The last choices, per device. Musicolet's defaults otherwise.
+function rememberedChoice(): GainChoice {
+  const choice = { album: false, reload: false, tags: false };
+  try {
+    return { ...choice, ...JSON.parse(localStorage.getItem(choiceKey) || "{}") };
+  } catch {
+    return choice;
+  }
+}
+
+// Read/Calculate RG, laid out like Musicolet's: the song's file name, which gains to find, and
+// what to do when MyMusic already knows a value or the file carries ReplayGain tags.
+export function ReadReplayGain({
+  t,
+  albumSongs,
+  busy,
+  open,
+  start,
+}: {
+  t: Track;
+  albumSongs: number;
+  busy: boolean;
+  open: () => void;
+  start: (choice: GainChoice) => void;
+}) {
+  const [choice, setChoice] = useState(rememberedChoice);
+  const change = (next: Partial<GainChoice>) =>
+    setChoice((old) => {
+      const value = { ...old, ...next };
+      try {
+        localStorage.setItem(choiceKey, JSON.stringify(value));
+      } catch {}
+      return value;
+    });
+  const album = t.album?.trim();
+  return (
+    <div className="read-gain">
+      <button type="button" className="gain-file" onClick={open}>
+        {t.path.split("/").pop() || t.title}
+      </button>
+      <label className="check">
+        <input type="checkbox" checked disabled />
+        Track gain
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={choice.album && !!albumSongs}
+          disabled={busy || !albumSongs}
+          onChange={(e) => change({ album: e.target.checked })}
+        />
+        <span>
+          Album gain
+          <small>
+            {albumSongs && album
+              ? `${albumSongs} ${albumSongs === 1 ? "song" : "songs"} in ${album}`
+              : "Unknown album"}
+          </small>
+        </span>
+      </label>
+      <fieldset disabled={busy}>
+        <legend>If RG value is already known:</legend>
+        <label>
+          <input
+            type="radio"
+            name="known"
+            checked={!choice.reload}
+            onChange={() => change({ reload: false })}
+          />
+          Skip
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="known"
+            checked={choice.reload}
+            onChange={() => change({ reload: true })}
+          />
+          Reload
+        </label>
+      </fieldset>
+      <fieldset disabled={busy}>
+        <legend>If embedded RG tags are available:</legend>
+        <label>
+          <input
+            type="radio"
+            name="embedded"
+            checked={!choice.tags}
+            onChange={() => change({ tags: false })}
+          />
+          Analyze audio file and calculate RG
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="embedded"
+            checked={choice.tags}
+            onChange={() => change({ tags: true })}
+          />
+          Prefer embedded RG tags
+        </label>
+      </fieldset>
+      <button
+        type="button"
+        className="gain-start"
+        disabled={busy}
+        onClick={() => start({ ...choice, album: choice.album && !!albumSongs })}
+      >
+        {!busy
+          ? "Read/Calculate RG"
+          : choice.album && albumSongs > 1
+            ? `Analyzing ${albumSongs} songs…`
+            : "Analyzing…"}
+      </button>
+    </div>
   );
 }

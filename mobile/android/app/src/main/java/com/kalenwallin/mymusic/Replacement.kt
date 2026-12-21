@@ -197,11 +197,13 @@ object Replacement {
                     }
                 }
                 check(local || edited.hash() == headers["x-edited"]) { "Upload verification failed." }
-                preserveMetadata(source,edited,replayGain(headers["x-replaygain"]))
+                val gain=replayGain(headers["x-replaygain"])
+                preserveMetadata(source,edited,gain)
                 val digest = edited.hash()
                 checkAudio(edited,"Invalid audio export.")
                 authorize(service,uri,source.name)
                 commit(service,uri,source,edited,digest,expected,changed)
+                ReplayGain.replaced(service,id,gain)
                 MediaScannerConnection.scanFile(service,arrayOf(source.path),null) { _, _ ->
                     service.scan(forceRefresh=true)
                 }

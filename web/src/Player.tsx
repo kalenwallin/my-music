@@ -1,7 +1,7 @@
 import { playPeriods, periodCounts } from "./playPeriods";
 import { MostPlayedImage, artistRanks, makeReport } from "./MostPlayedImage";
 import { NowPlayingPane } from "./NowPlayingPane";
-import { SongInfo } from "./SongInfo";
+import { ReadReplayGain, SongInfo, decibels, type GainChoice } from "./SongInfo";
 import { nameSplitter } from "./separators";
 import { exclude, folderOf, isExcluded } from "./folders";
 import { ExcludedFolders } from "./ExcludedFolders";
@@ -322,6 +322,8 @@ export default function Player({ phone = false }) {
   const [zoom, setZoom] = useState<"" | "info" | "now">("");
   useEffect(() => setZoom(""), [modal, selected]);
   const [savingArt, setSavingArt] = useState(false);
+  // Read/Calculate RG runs on the phone, which analyzes one song or album at a time.
+  const [gaining, setGaining] = useState(false);
   // Filters the playlists in the Add to playlists dialog.
   const [find, setFind] = useState("");
   useEffect(() => setFind(""), [modal]);
@@ -454,6 +456,37 @@ export default function Player({ phone = false }) {
       notice("Could not write the song file. Tags are kept in MyMusic.");
     }
   }
+  // The album's songs as the Albums tab groups them, for album gain.
+  const albumSongs = (song?: Track) => {
+    const name = song?.album?.trim();
+    return name ? all.filter((x) => x.album?.trim() === name).map((x) => x.id) : [];
+  };
+  async function calculateGain(id: string, choice: GainChoice) {
+    const album = choice.album ? albumSongs(map.get(id)) : [];
+    setGaining(true);
+    try {
+      const r = await api("gain/" + id, {
+        ...(album.length ? { album } : {}),
+        reload: choice.reload,
+        tags: choice.tags,
+      });
+      if (r.error) return notice(r.error);
+      if (r.skipped) return notice("ReplayGain already known. Choose Reload to recalculate.");
+      await send();
+      notice(
+        (r.analyzed ? "" : "From tags: ") +
+          "Track gain = " +
+          decibels(r.track) +
+          (album.length ? " · Album gain = " + decibels(r.album) : ""),
+      );
+      // Song info shows the new values.
+      M((m) => (m === "Read/Calculate RG" ? "Song info" : m));
+    } catch {
+      notice("Could not reach the phone. Try again.");
+    } finally {
+      setGaining(false);
+    }
+  }
   async function returnFromCutter(replacedId = "") {
     // The queue or output may have changed on the other device during editing.
     const current = await send();
@@ -568,6 +601,7 @@ export default function Player({ phone = false }) {
     else if (picker) setPicker(false);
     else if (zoom) setZoom("");
     else if (modal === "Excluded folders" && folderBack.current?.()) return;
+    else if (modal === "Read/Calculate RG") M("Song info");
     else if (modal) M("");
     else if (page) go(tab);
     else if (tab !== 6) go(6);
@@ -1318,7 +1352,7 @@ export default function Player({ phone = false }) {
                   AudioLines,
                   "ReplayGain on phone",
                   () => cfg("normalize", !prefs.normalize),
-                  prefs.normalize ? "Reduce volume using track gain tags" : "Off",
+                  prefs.normalize ? "Reduce volume using track gain" : "Off",
                 )}
                 {line(
                   Radio,
@@ -1695,6 +1729,11 @@ export default function Player({ phone = false }) {
                   <Check />
                 </button>
               </header>
+            ) : modal === "Read/Calculate RG" ? (
+              <header className="back">
+                {btn(ArrowLeft, "Back", () => M("Song info"))}
+                <b>{modal}</b>
+              </header>
             ) : modal === "Song info" ? null : (
               <header>
                 <b>{modal === "Song" ? t?.title : modal}</b>
@@ -2045,6 +2084,7 @@ export default function Player({ phone = false }) {
                 t={t}
                 plays={db.counts[selected] || 0}
                 lastPlayed={db.recent[selected]}
+                gains={db.gains?.[selected]}
                 cover={artUrl(selected, t, true)}
                 zoom={() => setZoom("info")}
                 open={(link) => {
@@ -2052,12 +2092,22 @@ export default function Player({ phone = false }) {
                   else if (link === "album") go(2, t.album?.trim() || "Unknown");
                   else browse(selected, link);
                 }}
+                calculate={() => M("Read/Calculate RG")}
                 edit={() => {
                   setCover(undefined);
                   setPicker(false);
                   M("Edit tags");
                 }}
                 close={() => M("")}
+              />
+            )}
+            {modal === "Read/Calculate RG" && t && (
+              <ReadReplayGain
+                t={t}
+                albumSongs={albumSongs(t).length}
+                busy={gaining}
+                open={() => M("Song info")}
+                start={(choice) => void calculateGain(selected, choice)}
               />
             )}
             {modal === "Edit tags" && t && (

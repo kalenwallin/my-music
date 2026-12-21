@@ -722,6 +722,88 @@ em {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.song-info dd .text-action {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  min-height: 0;
+}
+/* Read/Calculate RG, laid out like Musicolet's: the file name as a link, the gains to find,
+   two boxed choices and a full-width button. */
+.read-gain {
+  padding: 8px 22px 10px;
+}
+.read-gain .gain-file {
+  display: block;
+  width: 100%;
+  margin: 10px 0 14px;
+  padding: 6px 0;
+  min-height: 0;
+  color: var(--accent);
+  font-size: 17px;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.read-gain label {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 50px;
+  margin: 0;
+  color: var(--fg);
+  font-size: 16px;
+  text-transform: none;
+  cursor: pointer;
+}
+.read-gain label:has(input:disabled) {
+  color: var(--muted);
+  cursor: default;
+}
+.read-gain label small {
+  margin-top: 2px;
+}
+.read-gain input {
+  width: 20px;
+  height: 20px;
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+.read-gain fieldset {
+  margin: 16px 0 0;
+  padding: 4px 16px 8px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+}
+/* Floated, the legend sits inside the box instead of breaking its border. */
+.read-gain legend {
+  float: left;
+  width: 100%;
+  padding: 12px 0 6px;
+  color: var(--muted);
+  font-size: 17px;
+  font-weight: 600;
+}
+.read-gain legend + label {
+  clear: both;
+}
+.read-gain .gain-start {
+  width: 100%;
+  margin-top: 24px;
+  min-height: 48px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.read-gain .gain-start:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
 .art-view {
   position: fixed;
   inset: 0;

@@ -153,7 +153,11 @@ android {
 }
 
 dependencies {
+    testImplementation "junit:junit:4.13.2"
     implementation "org.nanohttpd:nanohttpd:2.3.1"
+    // ReplayGain decodes songs with the audio cutter's FFmpegKit, the same build the React Native module bundles.
+    def ffmpegKit = new groovy.json.JsonSlurper().parse(rootProject.file("../node_modules/@wekor/ffmpeg-kit-react-native/package.json")).ffmpegKit.release
+    implementation "com.github.wekor:ffmpeg-kit:${ffmpegKit}:${findProperty('ffmpegKit.package') ?: 'min'}@aar"
     implementation "io.github.kyant0:taglib:1.0.6"
     implementation "androidx.palette:palette:1.0.0"
     // The version of react-native is set by the React Native Gradle Plugin

@@ -588,6 +588,35 @@ em {
 .dialog .row svg {
   color: var(--muted);
 }
+/* Excluded folders: folder rows with an Include or Exclude action, under section headings. */
+.dialog h4 {
+  margin: 14px 22px 4px;
+}
+.dialog .note {
+  margin: 8px 22px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.dialog .folder {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+.dialog .folder .row {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  padding-right: 4px;
+}
+.dialog .folder .row:disabled {
+  cursor: default;
+  background: none;
+}
+.dialog .folder .text-action {
+  margin: 0;
+  padding: 10px 12px;
+}
 /* Song info, laid out like Musicolet's: bold labels over values in sections, with
    Edit tags and Done pinned to the bottom. */
 .dialog.info-dialog {

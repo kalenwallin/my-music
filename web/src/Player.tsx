@@ -3,6 +3,8 @@ import { MostPlayedImage, artistRanks, makeReport } from "./MostPlayedImage";
 import { NowPlayingPane } from "./NowPlayingPane";
 import { SongInfo } from "./SongInfo";
 import { nameSplitter } from "./separators";
+import { exclude, folderOf, isExcluded } from "./folders";
+import { ExcludedFolders } from "./ExcludedFolders";
 import { controls as glyph, phoneTabs } from "./PlayerIcons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -14,6 +16,7 @@ import {
   UserRound,
   Tag,
   Folder,
+  FolderX,
   Library,
   Search,
   EllipsisVertical,
@@ -521,10 +524,12 @@ export default function Player({ phone = false }) {
     L(100);
     list.current?.scrollTo(0, 0);
   }
+  const folderBack = useRef<() => boolean>(undefined);
   function back() {
     if (ask) finish();
     else if (picker) setPicker(false);
     else if (zoom) setZoom(false);
+    else if (modal === "Excluded folders" && folderBack.current?.()) return;
     else if (modal) M("");
     else if (page) go(tab);
     else if (tab !== 6) go(6);
@@ -536,21 +541,15 @@ export default function Player({ phone = false }) {
   const prefs = db?.settings || {};
   const splitNames = useMemo(() => nameSplitter(prefs.split || ";"), [prefs.split]);
   const accent = prefs.accent || "#65ffac";
+  const excluded: string[] = prefs.excluded || [];
+  // The phone's scan already leaves out excluded folders. Filtering here too hides a folder as
+  // soon as it is excluded, before the rescan arrives.
   const all = useMemo(
     () =>
       tracks
+        .map((t) => ({ ...t, ...db?.tags[t.id], folder: folderOf(t.path) }) as Track)
         .filter(
-          (t) =>
-            +t.duration >= (prefs.minimum || 0) * 1000 &&
-            !(prefs.excluded || []).some((p: string) => t.path.startsWith(p + "/")),
-        )
-        .map(
-          (t) =>
-            ({
-              ...t,
-              ...db?.tags[t.id],
-              folder: t.path.split("/").slice(0, -1).join("/") || "Storage",
-            }) as Track,
+          (t) => +t.duration >= (prefs.minimum || 0) * 1000 && !isExcluded(t.folder, excluded),
         ),
     [tracks, db],
   );
@@ -1298,13 +1297,11 @@ export default function Player({ phone = false }) {
                   },
                   (prefs.minimum || 0) + " seconds",
                 )}
-                {(prefs.excluded || []).map((p: string) =>
-                  line(Folder, "Include " + p, () =>
-                    cfg(
-                      "excluded",
-                      prefs.excluded.filter((v: string) => v !== p),
-                    ),
-                  ),
+                {line(
+                  FolderX,
+                  "Excluded folders",
+                  () => M("Excluded folders"),
+                  excluded.length ? excluded.join(", ") : "None",
                 )}
                 {line(
                   Smartphone,
@@ -1368,9 +1365,16 @@ export default function Player({ phone = false }) {
                           !backup.tags
                         )
                           throw Error();
+                        // Songs in excluded folders are missing from the scan, so only the other
+                        // songs can show whose library this is.
+                        const scanned = new Map(tracks.map((t) => [t.id, t.path]));
                         if (
                           data.tracks &&
-                          data.tracks.some((r: Track) => map.get(r.id)?.path !== r.path)
+                          data.tracks.some(
+                            (r: Track) =>
+                              !isExcluded(folderOf(r.path), excluded) &&
+                              scanned.get(r.id) !== r.path,
+                          )
                         )
                           return notice("Backup belongs to another library");
                         if (confirm("Replace playlists, tags, counts and queues with this backup?"))
@@ -1609,11 +1613,19 @@ export default function Player({ phone = false }) {
             key={modal}
             className={
               "dialog" +
-              (modal === "Playlists" ? " searchable" : modal === "Song info" ? " info-dialog" : "")
+              (modal === "Playlists" || modal === "Excluded folders"
+                ? " searchable"
+                : modal === "Song info"
+                  ? " info-dialog"
+                  : "")
             }
             // Keep the opening height while filtering, so the dialog does not jump around.
             ref={(el) => {
-              if (el && modal === "Playlists" && !el.style.minHeight)
+              if (
+                el &&
+                (modal === "Playlists" || modal === "Excluded folders") &&
+                !el.style.minHeight
+              )
                 el.style.minHeight = `min(${el.offsetHeight}px, 85dvh)`;
             }}
             onClick={(e) => e.stopPropagation()}
@@ -1865,10 +1877,20 @@ export default function Player({ phone = false }) {
                 {line(Info, "Song info", () => M("Song info"))}
                 {line(Disc3, "Go to album", () => go(2, t.album))}
                 {line(Folder, "Go to folder", () => go(5, t.folder))}
-                {line(Ban, "Exclude folder from library", () => {
-                  if (confirm("Hide " + t.folder + "? Restore it in Settings.")) {
-                    cfg("excluded", [...(prefs.excluded || []), t.folder]);
-                    go(6);
+                {line(FolderX, "Exclude folder from library", async () => {
+                  M("");
+                  const folder = t.folder;
+                  if (
+                    await approve(
+                      "Exclude " +
+                        folder +
+                        "? Its songs leave the library until you include it again in Settings.",
+                      "Exclude",
+                    )
+                  ) {
+                    cfg("excluded", exclude(excluded, folder));
+                    if (tab === 5 && isExcluded(page, [folder])) go(5);
+                    notice("Excluded " + folder);
                   }
                 })}
               </>
@@ -1969,6 +1991,14 @@ export default function Player({ phone = false }) {
                   {find && btn(X, "Clear search", () => setFind(""))}
                 </div>
               </>
+            )}
+            {modal === "Excluded folders" && (
+              <ExcludedFolders
+                tracks={tracks}
+                excluded={excluded}
+                change={(next) => cfg("excluded", next)}
+                back={folderBack}
+              />
             )}
             {modal === "Extract AAC clip" && t && (
               <form

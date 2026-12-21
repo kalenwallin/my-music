@@ -16,10 +16,14 @@ import java.util.concurrent.ConcurrentHashMap
 
 class Music:Service(){
  val main=Handler(Looper.getMainLooper())
+ // hidden: songs the scan left out because Settings excludes their folders.
  private data class LibrarySnapshot(
-   val files:Map<String,File>, val info:Map<String,JSONObject>, val tracks:String, val revision:Long
+   val files:Map<String,File>, val info:Map<String,JSONObject>, val tracks:String, val revision:Long,
+   val hidden:Set<String>
  )
- @Volatile private var snapshot=LibrarySnapshot(emptyMap(),emptyMap(),"[]",System.currentTimeMillis())
+ @Volatile private var snapshot=LibrarySnapshot(emptyMap(),emptyMap(),"[]",System.currentTimeMillis(),emptySet())
+ // Settings → Library → Excluded folders, paths relative to shared storage.
+ @Volatile private var excluded=emptyList<String>()
  val files get()=snapshot.files
  val library=MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
  val card by lazy{NowPlaying(this)}
@@ -65,7 +69,12 @@ class Music:Service(){
      val list=db.getJSONObject("lists").optJSONArray("Favorites")?:JSONArray()
      (0 until list.length()).mapTo(HashSet()){list.optString(it)}
    }else null
-   return PlaybackOrder(tracks.length(),q?.optInt("index")?:0){favorites==null||tracks.optString(it) in favorites}
+   // Queues keep songs from excluded folders, so including the folder again restores them.
+   val hidden=snapshot.hidden
+   return PlaybackOrder(tracks.length(),q?.optInt("index")?:0){
+     val id=tracks.optString(it)
+     (favorites==null||id in favorites) && id !in hidden
+   }
  }
  // Reconcile after filtering, changing Favorites or editing a queue. Never restart a retained song.
  fun reconcile(q:JSONObject?):Boolean{
@@ -76,12 +85,15 @@ class Music:Service(){
    if(q===queue)pos=0
    return true
  }
- fun favoritesChanged(){
+ // After Favorites change or a folder is excluded, move queues off songs they no longer play.
+ fun reconcileQueues():Boolean{
    val qs=db.getJSONObject("queues")
+   var moved=false
    for(k in qs.keys()){
      val q=qs.getJSONObject(k)
-     if(q.optBoolean("favoritesOnly") && reconcile(q) && q===queue)load()
+     if(reconcile(q)){moved=true;if(q===queue)load()}
    }
+   return moved
  }
  var lastBackup=""
  fun backup(data:String){
@@ -118,30 +130,52 @@ class Music:Service(){
    }
  }
  @Synchronized fun scan(forceRefresh:Boolean=false){
+   val folders=excluded
    val files=HashMap<String,File>()
    val info=HashMap<String,JSONObject>()
+   val hidden=HashSet<String>()
    val list=JSONArray()
    val fields=arrayOf("_id","_data","title","artist","album","album_artist","composer","genre","year","track","duration","date_added","mime_type","date_modified")
    contentResolver.query(library,fields,null,null,"title COLLATE NOCASE, _id")!!.use{c->
      while(c.moveToNext()){
        val f=File(c.getString(1))
        val key=c.getString(0)
+       val path=f.path.removePrefix("/storage/emulated/0/")
+       if(isExcluded(path,folders)){hidden.add(key);continue}
        files[key]=f
-       val row=JSONObject().put("id",key).put("path",f.path.removePrefix("/storage/emulated/0/"))
+       val row=JSONObject().put("id",key).put("path",path)
        for(i in 2 until fields.size)row.put(fields[i],c.getString(i)?:"")
        info[key]=row
        list.put(row)
      }
    }
    val tracks=list.toString()
-   if(forceRefresh || tracks!=snapshot.tracks){
-     snapshot=LibrarySnapshot(files,info,tracks,snapshot.revision+1)
-     if(libraryReady)main.post{report()}
+   val skip=hidden!=snapshot.hidden
+   if(forceRefresh || tracks!=snapshot.tracks || skip){
+     snapshot=LibrarySnapshot(files,info,tracks,snapshot.revision+1,hidden)
+     if(libraryReady)main.post{
+       if(skip && reconcileQueues()){version++;save()}
+       report()
+     }
    }
  }
- fun importData(){
+ private fun excludedFolders(settings:JSONObject?):List<String>{
+   val list=settings?.optJSONArray("excluded")?:return emptyList()
+   return (0 until list.length()).map{list.optString(it)}.filter{it.isNotEmpty()}
+ }
+ // Rescan when Settings changes the excluded folders, so their songs leave or rejoin the library.
+ private fun readExcluded(){
+   val next=excludedFolders(settings)
+   if(next==excluded)return
+   excluded=next
+   if(libraryReady)scheduleScan()
+ }
+ fun readState():JSONObject{
    disk=AtomicFile(File(filesDir,"state.json"))
-   db=if(disk.baseFile.exists())JSONObject(String(disk.readFully())) else JSONObject("""{"lists":{},"counts":{},"tags":{},"queues":{},"recent":{},"settings":{}}""")
+   return if(disk.baseFile.exists())JSONObject(String(disk.readFully())) else JSONObject("""{"lists":{},"counts":{},"tags":{},"queues":{},"recent":{},"settings":{}}""")
+ }
+ fun importData(state:JSONObject){
+   db=state
    val seed=File(getExternalFilesDir(null),"import.json")
    if(seed.exists()&&!db.has("migration")){
      db.put("counts",JSONObject())
@@ -326,10 +360,10 @@ class Music:Service(){
          "restore"->{
            val data=c.getJSONObject("value")
            for(k in listOf("lists","counts","queues","tags","settings","recent"))data.getJSONObject(k)
-           playing=false;release();db=data;indexCovers();pos=queue?.optInt("pos")?:0;load()
+           playing=false;release();db=data;indexCovers();readExcluded();pos=queue?.optInt("pos")?:0;load()
          }
          "list"->{if(c.has("old"))lists.remove(c.getString("old"));if(c.has("ids"))lists.put(n,c.getJSONArray("ids"))else lists.remove(n)
-           if(n=="Favorites"||c.optString("old")=="Favorites")favoritesChanged()
+           if(n=="Favorites"||c.optString("old")=="Favorites")reconcileQueues()
          }
          "filter-queue"->qs.optJSONObject(n)?.let{q->
            q.put("favoritesOnly",c.getBoolean("favoritesOnly"))
@@ -365,6 +399,7 @@ class Music:Service(){
              settings.optDouble("pitch",1.0)!=updated.optDouble("pitch",1.0) ||
              settings.optBoolean("normalize")!=updated.optBoolean("normalize")
            db.put("settings",updated)
+           readExcluded()
            if(playing && audioChanged)load()
          }
          "delete"->{
@@ -471,7 +506,7 @@ class Music:Service(){
        val favorites=lists.optJSONArray("Favorites")?:JSONArray().also{lists.put("Favorites",it)}
        val i=(0 until favorites.length()).firstOrNull{favorites.optString(it)==id}
        if(i==null)favorites.put(id) else favorites.remove(i)
-       favoritesChanged()
+       reconcileQueues()
        version++;save();card.update()
      }
      "rewind","forward"->if(id.isNotEmpty()){
@@ -514,7 +549,12 @@ class Music:Service(){
    scanner.shutdownNow()
    preview.stop();card.close();main.removeCallbacks(monitor);server.stop();unregisterReceiver(noisy);session.release();release();audio.abandonAudioFocus(focus);super.onDestroy()}
  @Synchronized fun initLibrary(){
-   if(!libraryReady){scan();importData();libraryReady=true;main.post{report()}}
+   if(!libraryReady){
+     // The first scan already leaves out the excluded folders.
+     val state=readState()
+     excluded=excludedFolders(state.optJSONObject("settings"))
+     scan();importData(state);libraryReady=true;main.post{report()}
+   }
  }
  // Publish only complete posters. Run on the HTTP worker, away from playback.
  private fun savePoster(encoded:String){
@@ -669,5 +709,12 @@ class Music:Service(){
      }catch(e:Exception){android.util.Log.e("MyMusic","Request failed",e);return fail(Response.Status.INTERNAL_ERROR)}
    }
  }
+}
+// Excluding a folder excludes its subfolders. Mirrors folderOf and isExcluded in web/src/folders.ts:
+// songs at the top of shared storage are in "Storage".
+fun isExcluded(path:String,excluded:List<String>):Boolean{
+  if(excluded.isEmpty())return false
+  val folder=path.substringBeforeLast('/',"").ifEmpty{"Storage"}
+  return excluded.any{folder==it||folder.startsWith("$it/")}
 }
 fun imageType(data:ByteArray)=if(data.size<=4)null else when(data[0].toInt() and 255){137->"image/png";255->"image/jpeg";82->"image/webp";else->null}

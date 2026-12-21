@@ -475,6 +475,29 @@ class Music:Service(){
  @Synchronized fun initLibrary(){
    if(!libraryReady){scan();importData();libraryReady=true;main.post{report()}}
  }
+ // Publish only complete posters. Run on the HTTP worker, away from playback.
+ private fun savePoster(encoded:String){
+   val bytes=android.util.Base64.decode(encoded,android.util.Base64.NO_WRAP)
+   val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+   android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+   require(bounds.outMimeType=="image/png" && bounds.outWidth==1080 && bounds.outHeight in 712..1560)
+   val values=ContentValues().apply{
+     put(MediaStore.MediaColumns.DISPLAY_NAME,"MyMusic-Most-played-${System.currentTimeMillis()}.png")
+     put(MediaStore.MediaColumns.RELATIVE_PATH,"Pictures/MyMusic")
+     put(MediaStore.MediaColumns.MIME_TYPE,"image/png")
+     put(MediaStore.MediaColumns.IS_PENDING,1)
+   }
+   val uri=contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)!!
+   try{
+     contentResolver.openOutputStream(uri)!!.use{it.write(bytes)}
+     values.clear()
+     values.put(MediaStore.MediaColumns.IS_PENDING,0)
+     check(contentResolver.update(uri,values,null,null)==1)
+   }catch(e:Exception){
+     contentResolver.delete(uri,null,null)
+     throw e
+   }
+ }
  val localKey by lazy{assets.open("localKey.key").bufferedReader().readText()}
  val pairedMac by lazy{assets.open("pairedMac.key").bufferedReader().readText().trim()}
  val remoteKey by lazy{assets.open("remoteKey.key").bufferedReader().readText()}
@@ -576,6 +599,11 @@ class Music:Service(){
        val body=HashMap<String,String>()
        if(s.method==Method.POST)s.parseBody(body)
        val result=when(path){
+         "poster"->{
+           if(!local || s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)
+           savePoster(JSONObject(body.getValue("postData")).getString("png"))
+           """{"saved":true}"""
+         }
          "preview"->{
            require(s.method==Method.POST)
            val cmd=JSONObject(body.getValue("postData"))

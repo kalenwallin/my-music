@@ -1164,3 +1164,74 @@ main:not(.phone) .actions:last-child button {
     width: 100%;
   }
 }
+
+.poster-entry, .poster-tools, .poster-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.poster-entry {
+  margin: 0 10px;
+  color: var(--accent);
+}
+.poster-entry button {gap: 8px}
+.poster {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: #000;
+  color: white;
+  color-scheme: dark;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  padding: calc(var(--top, 0px) + 12px) 12px calc(var(--bottom, 0px) + 8px);
+  gap: 10px;
+  overflow: auto;
+}
+.poster-tools {
+  width: min(100%, 430px);
+  flex: none;
+}
+.poster-tools button, .poster-tools select, .poster .poster-save {
+  border-radius: 32px;
+  background: white;
+  color: #171717;
+  color-scheme: light;
+  padding: 12px;
+  min-height: 48px;
+  font-weight: 600;
+}
+.poster canvas {
+  width: min(100%, 620px, calc((100dvh - var(--top, 0px) - var(--bottom, 0px) - 224px) * .6923));
+  min-width: min(240px, 100%);
+  height: auto;
+  flex: none;
+  border-radius: 4% / 2.77%;
+  touch-action: pan-y;
+}
+.poster-tabs button {color: #aaa; padding: 8px 24px}
+.poster-tabs button[aria-pressed=true] {color: white;box-shadow: inset 0 -2px white;border-radius: 0}
+.poster .poster-save {padding-inline: 36px}
+.poster-save:disabled {opacity: .55}
+.poster [role=status] {min-height: 20px;font-size: 14px}
+.poster-colors {
+  background: #242424;
+  border-radius: 18px;
+  padding: 16px;
+  width: min(94%, 390px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  max-height: 85dvh;
+  overflow: auto;
+}
+.poster-colors button {
+  border-radius: 50%;
+  width: calc((100% - 40px) / 6);
+  aspect-ratio: 1;
+  min-height: 0;
+  padding: 6px;
+}

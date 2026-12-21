@@ -1,8 +1,11 @@
+import { playPeriods, periodCounts } from "./playPeriods";
+import { MostPlayedImage, artistRanks, makeReport } from "./MostPlayedImage";
 import { NowPlayingPane } from "./NowPlayingPane";
 import { controls as glyph, phoneTabs } from "./PlayerIcons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
+  ImagePlus,
   ListMusic,
   CirclePlay,
   Disc3,
@@ -276,7 +279,7 @@ export default function Player({ phone = false }) {
   const importInput = useRef<HTMLInputElement>(null);
   const [tree, Y] = useState(""),
     [hierarchy, J] = useState(false);
-  const [period, H] = useState(0),
+  const [period, setPeriod] = useState("all"),
     [byArtist, B] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]),
     [db, D] = useState<any>(),
@@ -501,7 +504,7 @@ export default function Player({ phone = false }) {
     }
   }, [s.serial, s.playing, s.mac, offline]);
   function go(i: number, p = "") {
-    H(0);
+    setPeriod("all");
     B(false);
     setPlaylistFilter(false);
     T(i);
@@ -581,15 +584,16 @@ export default function Player({ phone = false }) {
         .filter(Boolean),
     ).sort(sort);
   }, [tree, hierarchy, groups, tab]);
-  const plays = useMemo(() => {
-    if (!period) return db?.counts || {};
-    const out: Record<string, number> = {};
-    for (const [day, values] of Object.entries(db?.history || {}))
-      if (Date.parse(day) >= Date.now() - period * 86400000)
-        for (const [i, v] of Object.entries(values as Record<string, number>))
-          out[i] = (out[i] || 0) + v;
-    return out;
-  }, [db, period]);
+  const day = new Date().setHours(0, 0, 0, 0);
+  const periods = useMemo(() => playPeriods(db?.history, new Date(day)), [db, day]);
+  const selectedPeriod = periods.find((p) => p.id === period) ?? periods[0];
+  const plays = useMemo<Record<string, number>>(
+    () =>
+      selectedPeriod.id === "all"
+        ? db?.counts || {}
+        : periodCounts(db?.history, selectedPeriod.id, new Date(day)),
+    [db, selectedPeriod, day],
+  );
   const filterQueue =
     tab === 0 ? viewed : tab === 6 && page && page !== "Favorites" ? queues[page] : undefined;
   const favoritesOnly = filterQueue ? !!filterQueue.favoritesOnly : tab === 6 && playlistFilter;
@@ -614,7 +618,7 @@ export default function Player({ phone = false }) {
     if (order)
       a.sort((a, b) =>
         order === "Plays"
-          ? (db.counts[b.id] || 0) - (db.counts[a.id] || 0)
+          ? (plays[b.id] || 0) - (plays[a.id] || 0)
           : sort(a[order] || "", b[order] || ""),
       );
     return a;
@@ -1095,14 +1099,24 @@ export default function Player({ phone = false }) {
           </header>
         )}
         {tab === 6 && page === smart[4] && (
-          <div className="chips">
-            {[0, 7, 30, 365, 1825].map((n) => (
-              <button key={n} className={period === n ? "on" : ""} onClick={() => H(n)}>
-                {n ? n + " days" : "All time"}
-              </button>
-            ))}
-            <button onClick={() => B(!byArtist)}>{byArtist ? "Songs" : "Artists"}</button>
-          </div>
+          <>
+            <div className="poster-entry">
+              <button onClick={() => B(!byArtist)}>{byArtist ? "Songs" : "Artists"}</button>
+              <button onClick={() => M("Most played image")}><ImagePlus size={19}/>Create image</button>
+            </div>
+            <div className="chips">
+              {periods.map(({ id, label }) => (
+                <button
+                  key={id}
+                  className={selectedPeriod.id === id ? "on" : ""}
+                  aria-pressed={selectedPeriod.id === id}
+                  onClick={() => setPeriod(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </>
         )}
         {tab === 1 ? (
           player
@@ -1183,18 +1197,15 @@ export default function Player({ phone = false }) {
                   ))}
               </div>
             )}
-            {period > 0 && <p>Time ranges include plays recorded by MyMusic.</p>}
+            {selectedPeriod.id !== "all" && (
+              <p>
+                {Object.keys(plays).length
+                  ? "Time ranges include plays recorded by MyMusic."
+                  : "No plays recorded for this period."}
+              </p>
+            )}
             {byArtist &&
-              Object.entries(
-                rows.reduce(
-                  (a, r) => {
-                    a[r.artist] = (a[r.artist] || 0) + plays[r.id];
-                    return a;
-                  },
-                  Object.create(null) as Record<string, number>,
-                ),
-              )
-                .sort((a, b) => b[1] - a[1])
+              artistRanks(rows, plays)
                 .slice(0, limit)
                 .map(([n, v]) =>
                   line(
@@ -1211,7 +1222,7 @@ export default function Player({ phone = false }) {
               !byArtist &&
               rows.slice(0, limit).map((r, i) => (
                 <div
-                  key={r.id + i}
+                  key={r.id + ":" + i}
                   data-row
                   aria-current={(tab === 0 && shown === s.active && r.id === s.id) || undefined}
                   className={"track " + (r.id === mark ? "on" : "")}
@@ -1579,7 +1590,13 @@ export default function Player({ phone = false }) {
           </form>
         </div>
       )}
-      {modal && (
+      {modal === "Most played image" ? (
+        <MostPlayedImage close={() => M("")} initialArtists={byArtist}
+          report={() => makeReport(all, plays, selectedPeriod.label, artUrl)}
+          savePhone={phone ? async (png) => {
+            if (!(await api("poster", {png})).saved) throw Error();
+          } : undefined} />
+      ) : modal && (
         <div className="shade" onClick={() => M("")}>
           <section
             key={modal}

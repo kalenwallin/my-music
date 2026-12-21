@@ -1,0 +1,6 @@
+<!-- The launch screen's window: Android 11 shows it as is, and later versions show it once their
+     own splash (values-v31/styles.xml) hands over, until the app draws. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:drawable="@color/splashscreen_background"/>
+  <item android:drawable="@drawable/splash_icon" android:gravity="center"/>
+</layer-list>

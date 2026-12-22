@@ -502,7 +502,7 @@ export default function Player({ phone = false }) {
       if (r.written) notice("Tags saved to the song file");
       else if (r.error) notice(r.error + " Tags are kept in MyMusic.");
     } catch {
-      notice("Could not write the song file. Tags are kept in MyMusic.");
+      notice("Lost the phone connection. Tags are kept in MyMusic. Answer any prompt on your phone.");
     }
   }
   // Android asks on the phone before deleting, so only the Mac needs its own question first.

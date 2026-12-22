@@ -642,6 +642,7 @@ class Music:Service(){
    main.removeCallbacks(refresh)
    scanner.shutdownNow()
    if(::db.isInitialized)gainFill.close()
+   Replacement.cancel()
    preview.stop();card.close();main.removeCallbacks(monitor);server.stop();unregisterReceiver(noisy);session.release();release();audio.abandonAudioFocus(focus);super.onDestroy()}
  @Synchronized fun initLibrary(){
    if(!libraryReady){

@@ -19,6 +19,7 @@ import org.json.JSONObject
 
 // One transaction at a time. Never accept a filesystem path from either client.
 object Replacement {
+    private const val BUSY = "Another song edit is in progress. Answer its prompt on your phone first."
     private val busy = AtomicBoolean()
     private val requests = ConcurrentHashMap<String, CompletableFuture<Boolean>>()
     private var grantingActivity: Activity? = null
@@ -31,6 +32,8 @@ object Replacement {
         grantingActivity = null
     }
     fun active(key: String) = requests.containsKey(key)
+    /** Stop waiting for an answer when the service closes, so the next edit is not blocked. */
+    fun cancel() = requests.values.forEach { it.complete(false) }
 
     /** Wait for the user to approve Android's edit prompt, or its delete prompt, which also deletes the file. */
     private fun authorize(service: Music, uri: Uri, name: String, delete: Boolean = false) {
@@ -48,21 +51,25 @@ object Replacement {
         try {
             val intent = Intent(service, FileAction::class.java).setData(uri)
                 .putExtra("request", key).putExtra("op", if (delete) "delete" else "write").setAction(key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (MainActivity.visible) service.startActivity(intent)
-            else {
-                check(manager.areNotificationsEnabled()) { "Open MyMusic on Android and try again." }
-                manager.createNotificationChannel(NotificationChannel("edits", "Audio edits", NotificationManager.IMPORTANCE_HIGH))
-                manager.notify(35, Notification.Builder(service,"edits")
-                    .setSmallIcon(R.drawable.np_wave).setContentTitle(if (delete) "Allow MyMusic to delete this song?" else "Allow MyMusic to edit this song?")
-                    .setContentText(name).setAutoCancel(true)
-                    .setContentIntent(PendingIntent.getActivity(service,0,intent,PendingIntent.FLAG_IMMUTABLE))
-                    .build())
+            val notification = Notification.Builder(service,"edits")
+                .setSmallIcon(R.drawable.np_wave).setContentTitle(if (delete) "Allow MyMusic to delete this song?" else "Allow MyMusic to edit this song?")
+                .setContentText(name).setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(service,0,intent,PendingIntent.FLAG_IMMUTABLE))
+                .build()
+            check(MainActivity.visible || manager.areNotificationsEnabled()) { "Open MyMusic on Android and try again." }
+            manager.createNotificationChannel(NotificationChannel("edits", "Audio edits", NotificationManager.IMPORTANCE_HIGH))
+            // Keep asking until the user answers: a swiped notification or an abandoned prompt comes back.
+            var approved: Boolean? = null
+            while (approved == null) {
+                if (!FileAction.showing) {
+                    if (MainActivity.visible) service.startActivity(intent)
+                    else if (manager.activeNotifications.none { it.id == 35 }) manager.notify(35, notification)
+                }
+                approved = try { result.get(3, TimeUnit.SECONDS) } catch (_: TimeoutException) { null }
             }
-            check(result.get(90, TimeUnit.SECONDS)) {
+            check(approved) {
                 if (delete) "Song not deleted." else "Write permission declined. Original unchanged."
             }
-        } catch (_: TimeoutException) {
-            error("Permission timed out. Open MyMusic on Android and try again.")
         } finally {
             requests.remove(key)
             manager.cancel(35)
@@ -173,7 +180,7 @@ object Replacement {
     }
 
     fun save(service: Music, id: String, headers: Map<String,String>, input: InputStream, local: Boolean) {
-        check(busy.compareAndSet(false,true)) { "Another replacement is in progress." }
+        check(busy.compareAndSet(false,true)) { BUSY }
         try {
             val source = service.files[id] ?: error("Song unavailable. Rescan your library.")
             val ext = headers["x-format"]
@@ -220,7 +227,7 @@ object Replacement {
      * rescanned file shows it, and stays there for good if Android or the format refuses.
      */
     fun writeTags(service: Music, id: String): Boolean {
-        check(busy.compareAndSet(false,true)) { "Another song edit is in progress." }
+        check(busy.compareAndSet(false,true)) { BUSY }
         try {
             val source = service.files[id] ?: error("Song unavailable. Rescan your library.")
             val snapshot = FutureTask { service.db.optJSONObject("tags")?.optJSONObject(id)?.toString() }
@@ -275,7 +282,7 @@ object Replacement {
 
     /** Permanently delete a song file once the user approves Android's prompt, then forget the song. */
     fun delete(service: Music, id: String) {
-        check(busy.compareAndSet(false,true)) { "Another song edit is in progress." }
+        check(busy.compareAndSet(false,true)) { BUSY }
         try {
             val source = service.files[id] ?: error("Song unavailable. Rescan your library.")
             authorize(service,songUri(service,id),source.name,delete=true)

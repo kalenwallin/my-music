@@ -8,10 +8,21 @@ import android.widget.Toast
 
 /** Only a local user gesture can start this private activity. Android manages write consent. */
 class FileAction:Activity(){
+    companion object {
+        private var current:FileAction?=null
+        /** Whether a permission prompt is on screen, so Replacement knows when to ask again. */
+        @Volatile var showing=false
+            private set
+    }
     private val request get() = intent.getStringExtra("request")
     private val uri by lazy{ intent.data ?: ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,intent.getLongExtra("id",-1)) }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        if(request!=null){
+            // Asking again replaces a prompt the user left open.
+            if(savedInstanceState==null)current?.let{it.finishActivity(8);it.finish()}
+            current=this
+        }
         if(savedInstanceState!=null)return
         request?.let { if (!Replacement.active(it)) { finish(); return } }
         if(intent.getStringExtra("op")=="share"){
@@ -38,9 +49,13 @@ class FileAction:Activity(){
             startIntentSenderForResult(grant.intentSender,8,null,0,0,0)
         }.onFailure{request?.let { Replacement.answer(it,false) };done("Cannot request permission for this song")}
     }
+    override fun onStart(){super.onStart();if(current===this)showing=true}
+    override fun onStop(){if(current===this)showing=false;super.onStop()}
+    override fun onDestroy(){if(current===this)current=null;super.onDestroy()}
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
         request?.let {
+            if(current!==this){finish();return}
             val approved = requestCode==8 && resultCode==RESULT_OK && Replacement.active(it)
             Replacement.answer(it,approved,this)
             if (!approved) finish()

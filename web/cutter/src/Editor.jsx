@@ -744,11 +744,7 @@ export default function Editor({ mobile = false, song = {} }) {
           <section className="dialog">
             <div className="row">
               <h3>
-                {modal === "phone"
-                  ? "Phone audio"
-                  : modal === "confirm"
-                    ? "Replace original?"
-                    : "Save audio"}
+                {modal === "phone" ? "Phone audio" : "Save audio"}
               </h3>
               <button aria-label="Close" onClick={() => M("")}>
                 <X />
@@ -771,21 +767,6 @@ export default function Editor({ mobile = false, song = {} }) {
                     </button>
                   ))}
               </>
-            ) : modal === "confirm" ? (
-              <>
-                <p>
-                  This overwrites {track.name} with the edited audio. This cannot be undone. The song keeps its tags and artwork.
-                </p>
-                {track.libraryId && (
-                  <small>
-                    Approve the write on Android if prompted. If MyMusic is in the background, tap
-                    its edit notification.
-                  </small>
-                )}
-                <button className="danger full" onClick={() => save(true)}>
-                  Replace original
-                </button>
-              </>
             ) : (
               <>
                 <p>
@@ -802,16 +783,16 @@ export default function Editor({ mobile = false, song = {} }) {
                     ))}
                   </select>
                 </label>
-                <button className="green full" onClick={() => save(false)}>
-                  <Save />
-                  Save as new
-                </button>
                 <button
-                  className="full"
+                  className="green full"
                   disabled={!track.replace || ext !== extension(track.name)}
-                  onClick={() => M("confirm")}
+                  onClick={() => save(true)}
                 >
+                  <Save />
                   Replace original
+                </button>
+                <button className="full" onClick={() => save(false)}>
+                  Save as new
                 </button>
                 {!track.replace ? (
                   <small>Use Chrome or Edge for in-place editing.</small>

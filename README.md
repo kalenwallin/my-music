@@ -1,6 +1,10 @@
+![MyMusic cover art](.github/readme/cover.png)
+
 # MyMusic
 
 MyMusic is an Expo Android music player with a TanStack Start web app. Stream your phone’s music to your Mac over Tailscale, switch playback devices and edit playlists and tags from either screen.
+
+![MyMusic screenshots](.github/readme/screenshots.png)
 
 Open MyMusic on your Android phone and keep Tailscale connected on both devices. On the Mac, double-click MyMusic.command or run `cd web && npm run dev`, then visit http://127.0.0.1:3027. Keep one Mac tab open for playback. Choose the phone or monitor icon to switch outputs. A browser may ask for a click to enable audio. Closing the phone service in Settings also stops streaming.
 

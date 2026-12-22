@@ -14,7 +14,11 @@ The Android MediaStore supplies audio and covers. MyMusic loads the library on f
 
 Saving tags updates both clients and then writes the changed tags into the song file. Approve Android's edit prompt, or the MyMusic edit notification if the app is in the background. A file write from the Mac waits for that approval on the phone. Once the rescanned file shows the edit, MyMusic drops its own copy. If Android or the file type refuses, the edit stays in MyMusic only, and the original file is unchanged. Edit tags can also change or remove a song's album art. Its edit button lists the phone's newest photos, opens a file picker, or searches Google Images for the album; a picture saved from the search appears in the recent photos when you return. Recent photos need photo access and stay on the phone. Backups do not include edited artwork that is not yet written to its file. ReplayGain attenuates tracks with a negative track gain, from Read/Calculate RG or the file's tags. Android file moves and renames require a system prompt. Back up music before editing files.
 
-Daily snapshots live under the app's external files directory and expire after 14 snapshots. Uninstalling removes app data. Export a backup from Settings before uninstalling. Restore assumes the same MediaStore IDs. M3U exports use phone-relative paths.
+Daily snapshots live under the app's external files directory and expire after 14 snapshots. Uninstalling removes app data. Export a backup from Settings before uninstalling. Restore assumes the same MediaStore IDs.
+
+Android also backs up playlists, favorites, counts, tag overrides, queues and settings to the phone's Google account about once a day, without interrupting playback. This needs backup turned on in Android settings. Song files and edited artwork are not included. To back up now, run `adb shell bmgr backupnow com.kalenwallin.mymusic`. Android restores the backup when the app is installed again with the same signing key. Song IDs can differ on another phone, so playlists may not match there.
+
+M3U exports use phone-relative paths.
 
 ## Audio cutter
 

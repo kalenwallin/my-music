@@ -95,6 +95,8 @@ class Music:Service(){
    }
    return moved
  }
+ // Queues the state for Android's next Google backup pass. See StateBackup.
+ private val cloud by lazy{android.app.backup.BackupManager(this)}
  var lastBackup=""
  fun backup(data:String){
    val today=java.time.LocalDate.now().toString()
@@ -126,7 +128,7 @@ class Music:Service(){
    val data=db.toString()
    writer.execute{
      val out=disk.startWrite()
-     try{out.write(data.toByteArray());disk.finishWrite(out);runCatching{backup(data)}}catch(e:Exception){disk.failWrite(out)}
+     try{out.write(data.toByteArray());disk.finishWrite(out);runCatching{backup(data)};cloud.dataChanged()}catch(e:Exception){disk.failWrite(out)}
    }
  }
  @Synchronized fun scan(forceRefresh:Boolean=false){

@@ -93,6 +93,7 @@ const smart = [
   "Most played",
   "Not played",
 ];
+const FilledHeart = () => <Heart fill="currentColor" style={{ color: "var(--accent)" }} />;
 const special = [Library, Heart, Clock3, History, Flame, Ban];
 const time = (ms: number) =>
   new Date(Math.max(0, ms || 0)).toISOString().slice(ms >= 3600000 ? 11 : 14, 19);
@@ -1925,10 +1926,14 @@ export default function Player({ phone = false }) {
                     () => M("Playback device"),
                     s.mac ? "Mac" : "Phone",
                   )}
-                {line(Heart, fav.includes(selected) ? "Remove favorite" : "Favorite", () => {
-                  add("Favorites", selected);
-                  M("");
-                })}
+                {line(
+                  fav.includes(selected) ? FilledHeart : Heart,
+                  fav.includes(selected) ? "Unfavorite" : "Favorite",
+                  () => {
+                    add("Favorites", selected);
+                    M("");
+                  },
+                )}
                 {line(ListPlus, "Add to playlists", () => M("Playlists"))}
                 {line(ListMusic, "Add to another queue", () => M("Choose queue"))}
                 {queue &&
@@ -1941,8 +1946,8 @@ export default function Player({ phone = false }) {
                           name: s.active,
                           ids: a,
                           index: a.indexOf(s.id),
-                          pos: s.pos,
-                          play: s.playing,
+                          // Only the order changes, so the current song keeps playing.
+                          background: true,
                         });
                       }
                       M("");

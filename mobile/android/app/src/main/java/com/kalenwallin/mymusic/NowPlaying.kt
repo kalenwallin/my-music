@@ -67,7 +67,7 @@ class NowPlaying(private val service:Music){
                 setTextColor(R.id.up_second,scheme.secondary)
                 setInt(R.id.up_divider,"setBackgroundColor",scheme.primary and 0x00ffffff or 0x19000000)
             }
-            setContentDescription(R.id.np_heart,if(liked)"Remove favorite" else "Favorite")
+            setContentDescription(R.id.np_heart,if(liked)"Unfavorite" else "Favorite")
             for((button,op) in mapOf(R.id.np_heart to "heart",R.id.np_prev to "prev",R.id.np_play to "play",R.id.np_next to "next",R.id.np_close to "close"))
                 setOnClickPendingIntent(button,action(op))
         }

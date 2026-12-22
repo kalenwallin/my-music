@@ -26,10 +26,13 @@ class NowPlaying(private val service:Music){
     fun restore(){last=null;update()}
     // Without album art there are no art colours, so a favorite's heart uses the app's accent colour.
     private fun accent()=runCatching{Color.parseColor(service.settings.optString("accent"))}.getOrDefault(defaultAccent)
+    // The service posts its first notification before the settings are loaded.
+    private fun style()=runCatching{service.settings.optString("notificationLogo")}.getOrDefault("")
+    private fun colors()=if(style()=="Blended")scheme.blended(night()) else scheme
     // The bars of the logo: white, or the colour of the notification's buttons or background. A colour that
     // would vanish into the logo's tile gives way to the other one.
-    // The service posts its first notification before the settings are loaded.
-    private fun logo()=when(runCatching{service.settings.optString("notificationLogo")}.getOrDefault("")){
+    private fun logo()=when(style()){
+        "Blended"->colors().primary
         "Foreground"->if(scheme.vanishes(scheme.primary,night()))scheme.background else scheme.primary
         "Background"->if(scheme.vanishes(scheme.background,night()))scheme.primary else scheme.background
         else->Color.WHITE
@@ -38,6 +41,7 @@ class NowPlaying(private val service:Music){
     private fun action(op:String):PendingIntent=PendingIntent.getService(service,0,
         Intent(service,Music::class.java).setAction(op),PendingIntent.FLAG_IMMUTABLE)
     fun build(title:String,artist:String,album:String,liked:Boolean,playing:Boolean,upcoming:List<String> = emptyList()):Notification{
+        val scheme=colors()
         fun views(big:Boolean)=RemoteViews(service.packageName,if(big)R.layout.player_large else R.layout.player_small).apply{
             setTextViewText(R.id.song,title)
             setTextViewText(R.id.artist,artist)
@@ -56,7 +60,7 @@ class NowPlaying(private val service:Music){
             setTextColor(R.id.artist,scheme.secondary)
             val buttons=listOf(R.id.np_prev,R.id.np_play,R.id.np_next,R.id.np_close)+(if(big)listOf(R.id.np_rewind,R.id.np_forward) else emptyList())
             for(button in buttons)setInt(button,"setColorFilter",scheme.primary)
-            setInt(R.id.np_heart,"setColorFilter",if(liked&&scheme==Scheme.default)accent() else scheme.primary)
+            setInt(R.id.np_heart,"setColorFilter",if(liked&&this@NowPlaying.scheme==Scheme.default)accent() else scheme.primary)
             if(big){
                 setTextColor(R.id.up_label,scheme.primary)
                 setTextColor(R.id.up_first,scheme.secondary)
@@ -131,7 +135,7 @@ class NowPlaying(private val service:Music){
             val by=(edit?.optString("artist")?:track?.optString("artist")).orEmpty()
             if(by.isBlank()||by=="<unknown>")song else "$song  ·  $by"
         }
-        val state=listOf(key,title,artist,album,liked,service.playing,cover,scheme,upcoming,accent(),logo())
+        val state=listOf(key,title,artist,album,liked,service.playing,cover,colors(),upcoming,accent(),logo())
         if(last==state)return
         last=state
         service.session.setMetadata(MediaMetadata.Builder()

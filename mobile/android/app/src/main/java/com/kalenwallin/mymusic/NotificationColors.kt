@@ -19,12 +19,23 @@ data class Scheme(val background:Int, val primary:Int, val secondary:Int){
      * primary colours contrast, so at least one of them always shows.
      */
     fun vanishes(color:Int,night:Boolean):Boolean{
-        val brightest=(ColorUtils.calculateLuminance(0xfffafafa.toInt())+.05)/4.5-.05
+        val brightest=(ColorUtils.calculateLuminance(nearWhite)+.05)/4.5-.05
         val tile=if(night)brightest else minOf(brightest,ColorUtils.calculateLuminance(background))
         val bars=ColorUtils.calculateLuminance(color)
         return (maxOf(tile,bars)+.05)/(minOf(tile,bars)+.05)<2
     }
+    /**
+     * The same hues with the background at the brightness Samsung gives the logo's tile, so that the tile
+     * disappears into it. Text and buttons are made readable on it again, which leaves most of them near white.
+     */
+    fun blended(night:Boolean):Scheme{
+        var back=background
+        if(night&&ColorUtils.calculateContrast(back,Color.BLACK)<4.5)back=lighten(back,Color.BLACK)
+        if(ColorUtils.calculateContrast(back,nearWhite)<4.5)back=darken(back,nearWhite)
+        return Scheme(back,readable(primary,back),ColorUtils.compositeColors(0xa6ffffff.toInt(),back))
+    }
     companion object {
+        private val nearWhite=0xfffafafa.toInt()
         val default=Scheme(0xff101719.toInt(),Color.WHITE,faint(0xff101719.toInt(),Color.WHITE))
         private const val area=150*150
 

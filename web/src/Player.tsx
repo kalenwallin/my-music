@@ -234,7 +234,7 @@ function CoverEditor({
 }
 const gradientKey = "mymusic:menu-gradient";
 const gradientOptions = ["All views", "Now playing only", "Never"] as const;
-const logoOptions = ["White", "Foreground", "Background"] as const;
+const logoOptions = ["White", "Foreground", "Background", "Blended"] as const;
 type MenuGradient = (typeof gradientOptions)[number];
 
 export default function Player({ phone = false }) {

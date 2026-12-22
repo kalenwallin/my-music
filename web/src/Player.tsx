@@ -339,7 +339,7 @@ export default function Player({ phone = false }) {
   // A queue opened on the Queues tab without playing it; "" shows the playing queue.
   const [viewing, V] = useState("");
   useEffect(() => V(""), [s.active]);
-  // Set when a queue is opened, until its current song has been scrolled to the middle.
+  // Set when a queue is opened, or its song changes, until that song has been scrolled to the middle.
   const [centering, setCentering] = useState(false);
   // Rows above a centered song stay unrendered, held open by a spacer, until scrolled to.
   const [skip, setSkip] = useState(0);
@@ -818,9 +818,18 @@ export default function Player({ phone = false }) {
   // An inactive queue marks the song it will resume from rather than the one playing.
   const mark = tab === 0 && shown !== s.active ? viewed?.ids[viewed.index || 0] : s.id;
   const from = Math.min(skip, Math.max(0, rows.length - 50));
+  // Follow the queue's current song as it changes, unless searching or dragging a row.
+  useLayoutEffect(() => {
+    if (tab === 0 && !query && !list.current?.classList.contains("sorting")) setCentering(true);
+  }, [mark, shown]);
   useLayoutEffect(() => {
     if (!centering) return;
     const index = rows.findIndex((t) => t.id === mark);
+    // The song may be among the unrendered rows above, such as when the queue starts over.
+    if (index >= 0 && index < from) {
+      setSkip(Math.max(0, index - 50));
+      return L(Math.max(100, index + 50));
+    }
     // Rows load in batches, so first render those around the song.
     if (index >= 0 && limit < Math.min(index + 50, rows.length)) {
       setSkip(Math.max(0, index - 50));
@@ -836,7 +845,7 @@ export default function Player({ phone = false }) {
       box.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
     }
     setCentering(false);
-  }, [centering, limit, rowHeight]);
+  }, [centering, limit, rowHeight, skip]);
   const gradient =
     tab === 1 && menuGradient === "Never"
       ? "player"

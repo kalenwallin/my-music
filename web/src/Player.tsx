@@ -7,7 +7,7 @@ import { ReadReplayGain, SongInfo, decibels, type GainChoice } from "./SongInfo"
 import { nameSplitter } from "./separators";
 import { exclude, folderOf, isExcluded } from "./folders";
 import { ExcludedFolders } from "./ExcludedFolders";
-import { controls as glyph, phoneTabs } from "./PlayerIcons";
+import { controls as glyph } from "./PlayerIcons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -1160,7 +1160,7 @@ export default function Player({ phone = false }) {
           <AudioLines />
           MyMusic
         </h2>
-        {(phone ? phoneTabs : icons).map((Icon, i) => (
+        {icons.map((Icon, i) => (
           <button
             key={i}
             title={tabs[i]}

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react"
-import {ChevronDown, X, Pencil, Circle, CircleDot, Timer, Share2, FileOutput} from "lucide-react"
-import {controls,phoneTabs} from "./PlayerIcons"
+import {ChevronDown, X, Pencil, Circle, CircleDot, Timer, Share2, FileOutput, ListMusic, Search} from "lucide-react"
+import {controls} from "./PlayerIcons"
 type Song=Record<string,string>
 type Queue={ids:string[],index:number,pos:number}
 type Props={
@@ -116,7 +116,7 @@ export function PhoneQueue(p:Props){
    p.update(a);search("");show("")
  }
  const playing=active&&p.playing
- const QueueIcon=phoneTabs[0],SearchIcon=phoneTabs[7]
+ const QueueIcon=ListMusic,SearchIcon=Search
  return <div className="phone-queue">
    <div className="queue-top">
     <button className="queue-name" onClick={()=>show("Queues")}><span>{q?(names.indexOf(name)+1)+". "+name:"Queues"}</span><ChevronDown/></button>

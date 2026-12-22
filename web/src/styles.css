@@ -1203,15 +1203,11 @@ svg.glyph {
   background: none;
 }
 .phone nav button {
-  color: color-mix(in srgb, var(--fg) 40%, transparent);
+  color: var(--muted);
   min-height: 0;
 }
-.phone nav button:nth-last-child(-n + 2) {
-  flex: 1.066;
-  color: var(--muted);
-}
 .phone nav .active {
-  color: var(--fg);
+  color: var(--accent);
   border: 0;
   box-shadow: 0 2px var(--accent);
 }

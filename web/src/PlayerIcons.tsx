@@ -9,25 +9,7 @@ function glyph(path: string) {
     );
   };
 }
-const circle = "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z";
 const dot = "M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4Z";
-export const phoneTabs = [
-  glyph("M2 6h13v2H2zM2 10h13v2H2zM2 14h8v2H2zM17 6h5v2h-3v9a3.5 3.5 0 1 1-2-3.16z"),
-  glyph(circle + "M10 7v10l6-5z"),
-  glyph(circle + "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8Z M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2Z"),
-  glyph("M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8ZM4 20v-2c0-5.3 16-5.3 16 0v2Z"),
-  glyph(
-    "M2 4q0-2 2-2h8l9.4 9.4q1.2 1.2 0 2.4l-7.6 7.6q-1.2 1.2-2.4 0L2 12ZM6.5 5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3Z",
-  ),
-  glyph("M2 6q0-2 2-2h6l2 2h8q2 0 2 2v10q0 2-2 2H4q-2 0-2-2Z"),
-  glyph(
-    "M2 6h2v14h14v2H4q-2 0-2-2ZM6 4q0-2 2-2h12q2 0 2 2v12q0 2-2 2H8q-2 0-2-2ZM14 5v5.2a2.6 2.6 0 1 0 2 2.55V7h3V5Z",
-  ),
-  glyph(
-    "M10 3a7 7 0 1 0 4.2 12.6l6.2 6.2 1.4-1.4-6.2-6.2A7 7 0 0 0 10 3ZM10 5a5 5 0 1 0 0 10a5 5 0 1 0 0-10Z",
-  ),
-  glyph(dot + "M12 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4ZM12 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4Z"),
-];
 export const controls = {
   Previous: glyph("M4 4H6.7V20H4ZM7 12L20 3.5V20.5Z"),
   Next: glyph("M20 4H17.3V20H20ZM17 12L4 3.5V20.5Z"),

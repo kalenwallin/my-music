@@ -974,8 +974,8 @@ export function LibraryBrowser({
                     close();
                   }
                 })}
-                {[...new Set(["Favorites", ...Object.keys(db.lists)])].map((n) => {
-                  const existing = db.lists[n] || [],
+                {Object.keys(db.lists).filter((n) => n !== "Favorites").map((n) => {
+                  const existing = db.lists[n],
                     done = ids.every((id) => existing.includes(id));
                   return action(done ? Check : ListPlus, n, () => {
                     if (!done) send("list", { name: n, ids: [...new Set([...existing, ...ids])] });

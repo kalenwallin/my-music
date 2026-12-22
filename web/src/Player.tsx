@@ -2261,7 +2261,10 @@ export default function Player({ phone = false }) {
               <>
                 {line(Plus, "New playlist", () => create(selected, find.trim()))}
                 {Object.keys(lists)
-                  .filter((n) => n.toLowerCase().includes(find.trim().toLowerCase()))
+                  .filter(
+                    (n) =>
+                      n !== "Favorites" && n.toLowerCase().includes(find.trim().toLowerCase()),
+                  )
                   .sort(sort)
                   .map((n) =>
                     line(lists[n].includes(selected) ? Check : Plus, n, () => add(n, selected)),

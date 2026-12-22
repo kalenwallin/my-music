@@ -24,6 +24,8 @@ class Music:Service(){
  @Volatile private var snapshot=LibrarySnapshot(emptyMap(),emptyMap(),"[]",System.currentTimeMillis(),emptySet())
  // Settings → Library → Excluded folders, paths relative to shared storage.
  @Volatile private var excluded=emptyList<String>()
+ // Dates added imported from Musicolet, in seconds by song. Android resets its own when a file is replaced.
+ @Volatile private var added=emptyMap<String,Long>()
  val files get()=snapshot.files
  val library=MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
  val card by lazy{NowPlaying(this)}
@@ -147,6 +149,7 @@ class Music:Service(){
        files[key]=f
        val row=JSONObject().put("id",key).put("path",path)
        for(i in 2 until fields.size)row.put(fields[i],c.getString(i)?:"")
+       added[key]?.let{row.put("date_added",it.toString())}
        info[key]=row
        list.put(row)
      }
@@ -171,6 +174,25 @@ class Music:Service(){
    if(next==excluded)return
    excluded=next
    if(libraryReady)scheduleScan()
+ }
+ private fun addedDates(state:JSONObject):Map<String,Long>{
+   val dates=state.optJSONObject("added")?:return emptyMap()
+   return dates.keys().asSequence().associateWith{dates.optLong(it)}.filterValues{it>0}
+ }
+ // One-time import of added.json, which tools/dates.py makes from a Musicolet backup.
+ private fun importDates(){
+   val seed=File(getExternalFilesDir(null),"added.json")
+   if(db.has("added")||!seed.exists())return
+   val src=runCatching{JSONObject(seed.readText())}.getOrElse{android.util.Log.w("MyMusic","Date import failed",it);return}
+   val dates=JSONObject()
+   for((key,file) in files){
+     val date=src.optLong(file.path.removePrefix("/storage/emulated/0/"))
+     if(date>0)dates.put(key,date)
+   }
+   db.put("added",dates)
+   added=addedDates(db)
+   save()
+   scan()
  }
  fun readState():JSONObject{
    disk=AtomicFile(File(filesDir,"state.json"))
@@ -373,7 +395,11 @@ class Music:Service(){
          "restore"->{
            val data=c.getJSONObject("value")
            for(k in listOf("lists","counts","queues","tags","settings","recent"))data.getJSONObject(k)
-           playing=false;release();db=data;indexCovers();readExcluded();pos=queue?.optInt("pos")?:0;load()
+           // Backups made before the date import keep the current dates.
+           if(!data.has("added"))db.optJSONObject("added")?.let{data.put("added",it)}
+           playing=false;release();db=data;indexCovers();readExcluded()
+           added=addedDates(db);scheduleScan()
+           pos=queue?.optInt("pos")?:0;load()
          }
          "list"->{if(c.has("old"))lists.remove(c.getString("old"));if(c.has("ids"))lists.put(n,c.getJSONArray("ids"))else lists.remove(n)
            if(n=="Favorites"||c.optString("old")=="Favorites")reconcileQueues()
@@ -567,7 +593,8 @@ class Music:Service(){
      // The first scan already leaves out the excluded folders.
      val state=readState()
      excluded=excludedFolders(state.optJSONObject("settings"))
-     scan();importData(state);libraryReady=true;main.post{report()}
+     added=addedDates(state)
+     scan();importData(state);importDates();libraryReady=true;main.post{report()}
    }
  }
  private fun imageBounds(bytes:ByteArray)=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}.also{

@@ -55,6 +55,8 @@ The personal build includes pairing tokens. Keep it private. Update web/.env.loc
 
 tools/import.py accepts a directory of Musicolet M3U exports, the all-time songs CSV and an output JSON path. The one-time import reads import.json in the phone's MyMusic external files directory. It maps paths to MediaStore IDs on first initialization and does not replay on updates. Keep the original exports until a backup has been checked.
 
+tools/dates.py accepts a Musicolet backup ZIP and an output JSON path, and needs Java 11 or later. It extracts each song's Date added to library. Put the output in the same phone directory as added.json and restart MyMusic. The one-time import stores the dates in MyMusic's state, where they replace Android's date added, which Android resets when a file is replaced. Songs without an imported date use Android's.
+
 ## Limits
 
 This is an independent implementation. It lacks Musicolet's custom decoder and bit-perfect USB routing, library-wide ReplayGain calculation, editing tags beyond the eight shown, folder renaming, all per-device audio options, full theme and notification customization and historical period breakdowns. Browser playback depends on supported codecs. The Android service uses system codecs.

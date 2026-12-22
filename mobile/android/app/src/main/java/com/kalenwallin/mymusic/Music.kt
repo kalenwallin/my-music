@@ -34,6 +34,7 @@ class Music:Service(){
  // Artwork edits: "none" hides the art, any other mark versions a picture in filesDir/artwork.
  val covers=ConcurrentHashMap<String,String>()
  @Volatile private var libraryReady=false
+ private val gainFill by lazy{GainFill(this)}
  private val scanner=java.util.concurrent.Executors.newSingleThreadExecutor()
  private val refresh=Runnable {
    scanner.execute {
@@ -199,6 +200,7 @@ class Music:Service(){
      if(libraryReady)main.post{
        if(skip && reconcileQueues()){version++;save()}
        report()
+       gainFill.update()
      }
    }
    if(libraryReady && info.keys.any{it !in added})main.post{if(rememberDates())save()}
@@ -448,7 +450,7 @@ class Music:Service(){
            // Keep the dates of songs the backup doesn't know.
            val dates=data.optJSONObject("added")?:JSONObject().also{data.put("added",it)}
            for((key,date) in added)if(!dates.has(key))dates.put(key,date)
-           playing=false;release();db=data;indexCovers();readExcluded()
+           playing=false;release();db=data;indexCovers();readExcluded();gainFill.update()
            added=addedDates(db);scheduleScan()
            pos=queue?.optInt("pos")?:0;load()
          }
@@ -490,6 +492,7 @@ class Music:Service(){
              settings.optBoolean("normalize")!=updated.optBoolean("normalize")
            db.put("settings",updated)
            readExcluded()
+           gainFill.update()
            if(playing && audioChanged)load()
          }
          "delete"->{
@@ -538,7 +541,7 @@ class Music:Service(){
        version++;save();card.update()
      }
    }
-   return JSONObject().put("libraryRevision",snapshot.revision).put("id",id).put("index",index).put("active",name).put("playing",playing).put("pos",pos).put("mac",mac).put("serial",serial).put("version",version).put("error",error).put("volume",audio.getStreamVolume(3)).put("max",audio.getStreamMaxVolume(3)).toString()
+   return JSONObject().put("libraryRevision",snapshot.revision).put("id",id).put("index",index).put("active",name).put("playing",playing).put("pos",pos).put("mac",mac).put("serial",serial).put("version",version).put("error",error).put("gains",gainFill.status()).put("volume",audio.getStreamVolume(3)).put("max",audio.getStreamMaxVolume(3)).toString()
  }
  fun isFavorite():Boolean{
    val list=db.getJSONObject("lists").optJSONArray("Favorites")?:return false
@@ -638,6 +641,7 @@ class Music:Service(){
    contentResolver.unregisterContentObserver(observer)
    main.removeCallbacks(refresh)
    scanner.shutdownNow()
+   if(::db.isInitialized)gainFill.close()
    preview.stop();card.close();main.removeCallbacks(monitor);server.stop();unregisterReceiver(noisy);session.release();release();audio.abandonAudioFocus(focus);super.onDestroy()}
  @Synchronized fun initLibrary(){
    if(!libraryReady){
@@ -645,7 +649,7 @@ class Music:Service(){
      val state=readState()
      excluded=excludedFolders(state.optJSONObject("settings"))
      added=addedDates(state)
-     scan();importData(state);importDates();if(rememberDates())save();libraryReady=true;main.post{report()}
+     scan();importData(state);importDates();if(rememberDates())save();libraryReady=true;main.post{report();gainFill.update()}
    }
  }
  private fun imageBounds(bytes:ByteArray)=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}.also{

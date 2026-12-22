@@ -209,6 +209,7 @@ class Loudness(rate: Int, private val channels: Int) {
  */
 object ReplayGain {
     private val busy = AtomicBoolean()
+    val calculating get() = busy.get()
 
     private class Embedded(val track: Double?, val album: Double?)
     private fun embedded(file: File): Embedded {
@@ -217,15 +218,28 @@ object ReplayGain {
         return Embedded(value("REPLAYGAIN_TRACK_GAIN"), value("REPLAYGAIN_ALBUM_GAIN"))
     }
 
-    private fun <T> Music.onMain(block: () -> T): T = FutureTask(block).also { main.post(it) }.get()
+    /** Whether the file carries a track gain, which playback uses when MyMusic has none stored. */
+    fun tagged(file: File) = embedded(file).track != null
 
-    private fun Music.store(changes: List<Triple<String, String, Double?>>) {
+    internal fun <T> Music.onMain(block: () -> T): T = FutureTask(block).also { main.post(it) }.get()
+
+    /** The stored fields of one measured gain. */
+    fun values(song: String, field: String, gain: Double?, peak: Double?) = listOf(
+        Triple(song, field, gain),
+        Triple(song, field + "Peak", peak?.let { round(it * 1e6) / 1e6 }),
+    )
+
+    fun put(db: JSONObject, changes: List<Triple<String, String, Double?>>) {
         val gains = db.optJSONObject("gains") ?: JSONObject().also { db.put("gains", it) }
         for ((song, field, value) in changes) {
             val entry = gains.optJSONObject(song) ?: JSONObject().also { gains.put(song, it) }
             if (value == null) entry.remove(field) else entry.put(field, value)
             if (entry.length() == 0) gains.remove(song)
         }
+    }
+
+    private fun Music.store(changes: List<Triple<String, String, Double?>>) {
+        put(db, changes)
         // The phone's player picks up a new track gain right away. A crossfade reads it on its next step.
         if (changes.any { it.first == id } && settings.optBoolean("normalize") && !mac) {
             gain = trackVolume(id)
@@ -254,8 +268,7 @@ object ReplayGain {
             if (!track && !albumGain) return JSONObject().put("skipped", true)
             val changes = ArrayList<Triple<String, String, Double?>>()
             fun set(song: String, field: String, gain: Double?, peak: Double?) {
-                changes += Triple(song, field, gain)
-                changes += Triple(song, field + "Peak", peak?.let { round(it * 1e6) / 1e6 })
+                changes += values(song, field, gain, peak)
             }
             // Reading tags drops MyMusic's own value, so the file's tags apply again.
             if (preferTags && track && tags.track != null) { set(id, "track", null, null); track = false }

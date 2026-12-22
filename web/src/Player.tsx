@@ -102,6 +102,15 @@ const time = (ms: number) =>
 const unique = (a: string[]) => Array.from(new Set(a));
 const sort = (a: string, b: string) =>
   a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+// Progress of Calculate missing ReplayGain, which runs on the phone.
+function fillStatus(g?: { phase: string; left: number; failed: number }) {
+  if (g?.phase === "checking") return "On · Checking songs…";
+  if (g?.phase === "measuring")
+    return `On · ${g.left.toLocaleString()} ${g.left === 1 ? "song" : "songs"} left`;
+  if (g?.failed)
+    return `On · Could not measure ${g.failed.toLocaleString()} ${g.failed === 1 ? "song" : "songs"}`;
+  return g ? "On · All songs done" : "On";
+}
 function random(a: string[]) {
   a = a.slice();
   for (let i = a.length - 1; i > 0; i--) {
@@ -614,7 +623,9 @@ export default function Player({ phone = false }) {
         notice(x.failed);
         return;
       }
-      const nextDb = x.version !== rev.current ? await api("db") : undefined;
+      // Gains measured in the background change the database without a new version.
+      const measured = x.gains?.revision !== last.current.gains?.revision;
+      const nextDb = x.version !== rev.current || measured ? await api("db") : undefined;
       const rescanned =
         x.libraryRevision !== last.current.libraryRevision;
       const nextTracks = rescanned ? await api("tracks") : undefined;
@@ -1551,6 +1562,12 @@ export default function Player({ phone = false }) {
                     notice("Library refreshed");
                   },
                   all.length + " local tracks",
+                )}
+                {line(
+                  AudioLines,
+                  "Calculate missing ReplayGain",
+                  () => cfg("fillGains", !prefs.fillGains),
+                  prefs.fillGains ? fillStatus(s.gains) : "Off",
                 )}
                 {line(
                   Tag,

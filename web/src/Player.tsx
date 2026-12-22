@@ -234,6 +234,7 @@ function CoverEditor({
 }
 const gradientKey = "mymusic:menu-gradient";
 const gradientOptions = ["All views", "Now playing only", "Never"] as const;
+const logoOptions = ["White", "Foreground", "Background"] as const;
 type MenuGradient = (typeof gradientOptions)[number];
 
 export default function Player({ phone = false }) {
@@ -1565,6 +1566,22 @@ export default function Player({ phone = false }) {
                       aria-label={x}
                       onClick={() => cfg("accent", x)}
                     />
+                  ))}
+                </div>
+                <h4 id="notification-logo">Notification logo color</h4>
+                <div
+                  className="chips gradient-options"
+                  role="group"
+                  aria-labelledby="notification-logo"
+                >
+                  {logoOptions.map((option) => (
+                    <button
+                      key={option}
+                      aria-pressed={(prefs.notificationLogo || "White") === option}
+                      onClick={() => cfg("notificationLogo", option)}
+                    >
+                      {option}
+                    </button>
                   ))}
                 </div>
                 {!phone && (

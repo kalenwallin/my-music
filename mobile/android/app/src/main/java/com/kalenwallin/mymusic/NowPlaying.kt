@@ -3,6 +3,7 @@ package com.kalenwallin.mymusic
 import android.app.*
 import android.content.*
 import android.graphics.*
+import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.net.Uri
 import android.os.Bundle
@@ -25,6 +26,13 @@ class NowPlaying(private val service:Music){
     fun restore(){last=null;update()}
     // Without album art there are no art colours, so a favorite's heart uses the app's accent colour.
     private fun accent()=runCatching{Color.parseColor(service.settings.optString("accent"))}.getOrDefault(defaultAccent)
+    // The bars of the logo: white, or the colour of the notification's buttons or background.
+    // The service posts its first notification before the settings are loaded.
+    private fun logo()=when(runCatching{service.settings.optString("notificationLogo")}.getOrDefault("")){
+        "Foreground"->scheme.primary
+        "Background"->scheme.background
+        else->Color.WHITE
+    }
     private fun action(op:String):PendingIntent=PendingIntent.getService(service,0,
         Intent(service,Music::class.java).setAction(op),PendingIntent.FLAG_IMMUTABLE)
     fun build(title:String,artist:String,album:String,liked:Boolean,playing:Boolean,upcoming:List<String> = emptyList()):Notification{
@@ -58,7 +66,7 @@ class NowPlaying(private val service:Music){
                 setOnClickPendingIntent(button,action(op))
         }
         return Notification.Builder(service,"music")
-            .setSmallIcon(R.drawable.np_wave).setShowWhen(false)
+            .setSmallIcon(Icon.createWithResource(service,R.drawable.np_wave).setTint(logo())).setShowWhen(false)
             .setOnlyAlertOnce(true).setOngoing(true).setColorized(true).setColor(scheme.background)
             // Samsung shows the launcher icon unless asked for the small icon, which it colours to match the art.
             .addExtras(Bundle().apply{putBoolean("android.showSmallIcon",true)})
@@ -121,7 +129,7 @@ class NowPlaying(private val service:Music){
             val by=(edit?.optString("artist")?:track?.optString("artist")).orEmpty()
             if(by.isBlank()||by=="<unknown>")song else "$song  ·  $by"
         }
-        val state=listOf(key,title,artist,album,liked,service.playing,cover,scheme,upcoming,accent())
+        val state=listOf(key,title,artist,album,liked,service.playing,cover,scheme,upcoming,accent(),logo())
         if(last==state)return
         last=state
         service.session.setMetadata(MediaMetadata.Builder()

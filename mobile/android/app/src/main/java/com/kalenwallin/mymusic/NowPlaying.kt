@@ -26,13 +26,15 @@ class NowPlaying(private val service:Music){
     fun restore(){last=null;update()}
     // Without album art there are no art colours, so a favorite's heart uses the app's accent colour.
     private fun accent()=runCatching{Color.parseColor(service.settings.optString("accent"))}.getOrDefault(defaultAccent)
-    // The bars of the logo: white, or the colour of the notification's buttons or background.
+    // The logo and its colour. Its bars are white, or the colour of the notification's buttons or background.
+    // Background bars that would vanish are instead cut out of a small tile in the buttons' colour.
     // The service posts its first notification before the settings are loaded.
-    private fun logo()=when(runCatching{service.settings.optString("notificationLogo")}.getOrDefault("")){
-        "Foreground"->scheme.primary
-        "Background"->scheme.background
-        else->Color.WHITE
+    private fun logo():Pair<Int,Int> =when(runCatching{service.settings.optString("notificationLogo")}.getOrDefault("")){
+        "Foreground"->R.drawable.np_wave to if(scheme.vanishes(scheme.primary,night()))scheme.background else scheme.primary
+        "Background"->if(scheme.vanishes(scheme.background,night()))R.drawable.np_tile to scheme.primary else R.drawable.np_wave to scheme.background
+        else->R.drawable.np_wave to Color.WHITE
     }
+    private fun night()=service.resources.configuration.isNightModeActive
     private fun action(op:String):PendingIntent=PendingIntent.getService(service,0,
         Intent(service,Music::class.java).setAction(op),PendingIntent.FLAG_IMMUTABLE)
     fun build(title:String,artist:String,album:String,liked:Boolean,playing:Boolean,upcoming:List<String> = emptyList()):Notification{
@@ -65,8 +67,9 @@ class NowPlaying(private val service:Music){
             for((button,op) in mapOf(R.id.np_heart to "heart",R.id.np_prev to "prev",R.id.np_play to "play",R.id.np_next to "next",R.id.np_close to "close"))
                 setOnClickPendingIntent(button,action(op))
         }
+        val (icon,color)=logo()
         return Notification.Builder(service,"music")
-            .setSmallIcon(Icon.createWithResource(service,R.drawable.np_wave).setTint(logo())).setShowWhen(false)
+            .setSmallIcon(Icon.createWithResource(service,icon).setTint(color)).setShowWhen(false)
             .setOnlyAlertOnce(true).setOngoing(true).setColorized(true).setColor(scheme.background)
             // Samsung shows the launcher icon unless asked for the small icon, which it colours to match the art.
             .addExtras(Bundle().apply{putBoolean("android.showSmallIcon",true)})

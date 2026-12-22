@@ -12,6 +12,18 @@ import androidx.palette.graphics.Palette
  * vibrant on light backgrounds), however few pixels have it, made lighter or darker until readable.
  */
 data class Scheme(val background:Int, val primary:Int, val secondary:Int){
+    /**
+     * Whether logo bars of this colour would vanish into the logo's tile. Samsung picks the tile: the
+     * background colour, in dark mode made light enough to stand out on black, then always dark enough for
+     * 4.5:1 against near white. So in dark mode every tile is about equally bright. The background and
+     * primary colours contrast, so at least one of them always shows.
+     */
+    fun vanishes(color:Int,night:Boolean):Boolean{
+        val brightest=(ColorUtils.calculateLuminance(0xfffafafa.toInt())+.05)/4.5-.05
+        val tile=if(night)brightest else minOf(brightest,ColorUtils.calculateLuminance(background))
+        val bars=ColorUtils.calculateLuminance(color)
+        return (maxOf(tile,bars)+.05)/(minOf(tile,bars)+.05)<2
+    }
     companion object {
         val default=Scheme(0xff101719.toInt(),Color.WHITE,faint(0xff101719.toInt()))
         private const val area=150*150

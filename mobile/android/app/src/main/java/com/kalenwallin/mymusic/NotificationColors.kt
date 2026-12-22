@@ -25,18 +25,20 @@ data class Scheme(val background:Int, val primary:Int, val secondary:Int){
         return (maxOf(tile,bars)+.05)/(minOf(tile,bars)+.05)<2
     }
     companion object {
-        val default=Scheme(0xff101719.toInt(),Color.WHITE,faint(0xff101719.toInt()))
+        val default=Scheme(0xff101719.toInt(),Color.WHITE,faint(0xff101719.toInt(),Color.WHITE))
         private const val area=150*150
 
         fun from(art:Bitmap):Scheme{
             val background=background(Palette.from(art).setRegion(0,0,art.width/2,art.height).clearFilters().resizeBitmapArea(area).generate())
             val colours=Palette.from(art).clearFilters().addFilter{_,hsl->!blackOrWhite(hsl)}.resizeBitmapArea(area).generate()
             val primary=readable(foreground(background,colours),background)
-            return Scheme(background,primary,faint(background))
+            return Scheme(background,primary,faint(background,primary))
         }
 
-        // Secondary text is a faint white over dark backgrounds, or a faint black over light ones.
-        private fun faint(background:Int)=ColorUtils.compositeColors(if(light(background))0x8c000000.toInt() else 0x59ffffff,background)
+        // Secondary text is a faint white under a primary colour lighter than the background, or a faint black
+        // under a darker one.
+        private fun faint(background:Int,primary:Int)=ColorUtils.compositeColors(
+            if(ColorUtils.calculateLuminance(primary)<ColorUtils.calculateLuminance(background))0x8c000000.toInt() else 0x59ffffff,background)
         private fun light(color:Int)=ColorUtils.calculateLuminance(color)>.5
         private fun blackOrWhite(hsl:FloatArray)=hsl[2]<=.08f||hsl[2]>=.9f
 

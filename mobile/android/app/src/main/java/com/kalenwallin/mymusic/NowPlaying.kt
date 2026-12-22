@@ -26,8 +26,8 @@ class NowPlaying(private val service:Music){
     fun restore(){last=null;update()}
     // Without album art there are no art colours, so a favorite's heart uses the app's accent colour.
     private fun accent()=runCatching{Color.parseColor(service.settings.optString("accent"))}.getOrDefault(defaultAccent)
-    // The service posts its first notification before the settings are loaded.
-    private fun style()=runCatching{service.settings.optString("notificationLogo")}.getOrDefault("")
+    // Blended unless another style was chosen. The service posts its first notification before the settings are loaded.
+    private fun style()=runCatching{service.settings.optString("notificationLogo")}.getOrDefault("").ifEmpty{"Blended"}
     private fun colors()=if(style()=="Blended")scheme.blended(night()) else scheme
     // The bars of the logo: white, or the colour of the notification's buttons or background. A colour that
     // would vanish into the logo's tile gives way to the other one.

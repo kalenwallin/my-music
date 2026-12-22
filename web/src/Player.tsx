@@ -258,16 +258,19 @@ function CoverEditor({
 }
 const gradientKey = "mymusic:menu-gradient";
 const gradientOptions = ["All views", "Now playing only", "Never"] as const;
-const logoOptions = ["White", "Foreground", "Background", "Blended"] as const;
+const logoOptions = ["Blended", "White", "Foreground", "Background"] as const;
 type MenuGradient = (typeof gradientOptions)[number];
 
 export default function Player({ phone = false }) {
-  const [menuGradient, setMenuGradient] = useState<MenuGradient>("Now playing only");
+  // The phone has no menu beside the player and no such setting: only Now playing has the gradient.
+  const [menuGradient, setMenuGradient] = useState<MenuGradient>(
+    phone ? "Now playing only" : "All views",
+  );
   useEffect(() => {
     if (phone) return;
     try {
       const saved = localStorage.getItem(gradientKey);
-      setMenuGradient(gradientOptions.find((option) => option === saved) ?? "Now playing only");
+      setMenuGradient(gradientOptions.find((option) => option === saved) ?? "All views");
     } catch {
       // Storage may be disabled.
     }
@@ -792,7 +795,9 @@ export default function Player({ phone = false }) {
   const now = map.get(s.id);
   const art = gradient && s.id ? artUrl(s.id, now) : "";
   const backdrop = useBackdrop(art, phone, prefs.theme === "Light");
-  const accentArt = prefs.accentFromArt && s.id ? artUrl(s.id, now) : "";
+  // Album art is the default, but a color chosen before that option existed is kept.
+  const accentFromArt: boolean = prefs.accentFromArt ?? !prefs.accent;
+  const accentArt = accentFromArt && s.id ? artUrl(s.id, now) : "";
   const artAccent = useAlbumAccent(accentArt && !phone ? "/" + accentArt : accentArt);
   // The chosen color also stands in for songs without art or whose art has no color.
   const chosenAccent = prefs.accent || "#65ffac";
@@ -1587,7 +1592,7 @@ export default function Player({ phone = false }) {
                   aria-labelledby="accent-color"
                 >
                   <button
-                    aria-pressed={!!prefs.accentFromArt}
+                    aria-pressed={accentFromArt}
                     title="Match the album art of the song that is playing"
                     onClick={() => cfg("accentFromArt", true)}
                   >
@@ -1595,7 +1600,7 @@ export default function Player({ phone = false }) {
                     Album art
                   </button>
                   {["#65ffac", "#8ecaff", "#ffbb70", "#ffa4ce"].map((x) => {
-                    const pressed = !prefs.accentFromArt && chosenAccent === x;
+                    const pressed = !accentFromArt && chosenAccent === x;
                     return (
                       <button
                         key={x}
@@ -1616,7 +1621,7 @@ export default function Player({ phone = false }) {
                   {logoOptions.map((option) => (
                     <button
                       key={option}
-                      aria-pressed={(prefs.notificationLogo || "White") === option}
+                      aria-pressed={(prefs.notificationLogo || "Blended") === option}
                       onClick={() => cfg("notificationLogo", option)}
                     >
                       {option}

@@ -22,7 +22,7 @@ M3U exports use phone-relative paths.
 
 ## Accent color
 
-Settings → Appearance → Accent color offers four fixed colors and **Album art**, which takes the most prominent color of the current song's cover and adjusts it to stay readable. Songs without art, or with black and white art, use the last fixed color you chose. In the Light theme the fixed colors are replaced by green.
+Settings → Appearance → Accent color offers **Album art** (the default) and four fixed colors. Album art takes the most prominent color of the current song's cover and adjusts it to stay readable. Songs without art, or with black and white art, use the last fixed color you chose. In the Light theme the fixed colors are replaced by green.
 
 ## Audio cutter
 

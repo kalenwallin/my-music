@@ -32,11 +32,13 @@ object Replacement {
     }
     fun active(key: String) = requests.containsKey(key)
 
-    private fun authorize(service: Music, uri: Uri, name: String) {
-        if (service.checkUriPermission(uri, Process.myPid(), Process.myUid(),
+    /** Wait for the user to approve Android's edit prompt, or its delete prompt, which also deletes the file. */
+    private fun authorize(service: Music, uri: Uri, name: String, delete: Boolean = false) {
+        // Deleting always asks, even for files MyMusic may already write.
+        if (!delete && service.checkUriPermission(uri, Process.myPid(), Process.myUid(),
                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED) return
         // MediaStore also allows the app that created a file to write without a grant.
-        if (runCatching {
+        if (!delete && runCatching {
                 service.contentResolver.openFileDescriptor(uri, "rw")?.use { true } == true
             }.getOrDefault(false)) return
         val key = UUID.randomUUID().toString()
@@ -45,18 +47,20 @@ object Replacement {
         val manager = service.getSystemService(NotificationManager::class.java)
         try {
             val intent = Intent(service, FileAction::class.java).setData(uri)
-                .putExtra("request", key).setAction(key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("request", key).putExtra("op", if (delete) "delete" else "write").setAction(key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (MainActivity.visible) service.startActivity(intent)
             else {
                 check(manager.areNotificationsEnabled()) { "Open MyMusic on Android and try again." }
                 manager.createNotificationChannel(NotificationChannel("edits", "Audio edits", NotificationManager.IMPORTANCE_HIGH))
                 manager.notify(35, Notification.Builder(service,"edits")
-                    .setSmallIcon(R.drawable.np_wave).setContentTitle("Allow MyMusic to edit this song?")
+                    .setSmallIcon(R.drawable.np_wave).setContentTitle(if (delete) "Allow MyMusic to delete this song?" else "Allow MyMusic to edit this song?")
                     .setContentText(name).setAutoCancel(true)
                     .setContentIntent(PendingIntent.getActivity(service,0,intent,PendingIntent.FLAG_IMMUTABLE))
                     .build())
             }
-            check(result.get(90, TimeUnit.SECONDS)) { "Write permission declined. Original unchanged." }
+            check(result.get(90, TimeUnit.SECONDS)) {
+                if (delete) "Song not deleted." else "Write permission declined. Original unchanged."
+            }
         } catch (_: TimeoutException) {
             error("Permission timed out. Open MyMusic on Android and try again.")
         } finally {
@@ -266,6 +270,18 @@ object Replacement {
                 }
                 return true
             } finally { edited.delete() }
+        } finally { releaseGrant(); busy.set(false) }
+    }
+
+    /** Permanently delete a song file once the user approves Android's prompt, then forget the song. */
+    fun delete(service: Music, id: String) {
+        check(busy.compareAndSet(false,true)) { "Another song edit is in progress." }
+        try {
+            val source = service.files[id] ?: error("Song unavailable. Rescan your library.")
+            authorize(service,songUri(service,id),source.name,delete=true)
+            check(!source.exists()) { "Android could not delete this song." }
+            FutureTask { service.forgetSong(id) }.also { service.main.post(it) }.get()
+            service.scan()
         } finally { releaseGrant(); busy.set(false) }
     }
 

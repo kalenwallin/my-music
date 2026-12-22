@@ -60,6 +60,7 @@ import {
   Circle,
   CircleDot,
   GripVertical,
+  Trash2,
 } from "lucide-react";
 type Track = Record<string, string>;
 type Dict = Record<string, string[]>;
@@ -493,6 +494,27 @@ export default function Player({ phone = false }) {
       else if (r.error) notice(r.error + " Tags are kept in MyMusic.");
     } catch {
       notice("Could not write the song file. Tags are kept in MyMusic.");
+    }
+  }
+  // Android asks on the phone before deleting, so only the Mac needs its own question first.
+  async function deleteSong(song: Track) {
+    if (
+      !phone &&
+      !(await approve(
+        "Permanently delete " +
+          song.title +
+          " from your phone? This cannot be undone. Approve the prompt on your phone to finish.",
+        "Delete",
+      ))
+    )
+      return;
+    try {
+      const r = await api("delete/" + song.id, {});
+      if (!r.deleted) return notice(r.error || "Could not delete the song.");
+      await send();
+      notice("Deleted " + song.title);
+    } catch {
+      notice("Could not delete the song. Check the phone connection and MyMusic update.");
     }
   }
   // The album's songs as the Albums tab groups them, for album gain.
@@ -2126,6 +2148,10 @@ export default function Player({ phone = false }) {
                     if (tab === 5 && isExcluded(page, [folder])) go(5);
                     notice("Excluded " + folder);
                   }
+                })}
+                {line(Trash2, "Delete song", () => {
+                  M("");
+                  void deleteSong(t);
                 })}
               </>
             )}

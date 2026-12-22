@@ -98,6 +98,43 @@ class Music:Service(){
    }
    return moved
  }
+ // Remove a deleted song from playlists, queues and saved edits. Play counts and history stay.
+ // If it was the current song, the queue moves on to the next one.
+ fun forgetSong(song:String){
+   capture()
+   fun without(a:JSONArray)=JSONArray((0 until a.length()).map{a.getString(it)}.filter{it!=song})
+   val lists=db.getJSONObject("lists")
+   for(k in lists.keys().asSequence().toList())lists.put(k,without(lists.getJSONArray(k)))
+   val qs=db.getJSONObject("queues")
+   var reload=false
+   for(k in qs.keys()){
+     val q=qs.getJSONObject(k)
+     val old=q.getJSONArray("ids")
+     val at=q.optInt("index")
+     val kept=without(old)
+     if(kept.length()!=old.length()){
+       val current=old.optString(at)==song
+       var next=(0 until minOf(at,old.length())).count{old.getString(it)!=song}
+       val ended=next>=kept.length()
+       if(ended)next=0
+       q.put("ids",kept).put("index",next)
+       if(current){
+         q.put("pos",0)
+         if(q===queue){
+           pos=0;reload=true
+           if(ended&&settings.optString("repeat")!="All")playing=false
+         }
+       }
+     }
+     if(reconcile(q)&&q===queue)reload=true
+   }
+   for(k in listOf("tags","gains","added"))db.optJSONObject(k)?.remove(song)
+   added=added-song
+   artworkFile(song).delete()
+   indexCovers()
+   if(reload)load()
+   version++;save();card.update()
+ }
  // Queues the state for Android's next Google backup pass. See StateBackup.
  private val cloud by lazy{android.app.backup.BackupManager(this)}
  var lastBackup=""
@@ -751,6 +788,17 @@ class Music:Service(){
          result.exceptionOrNull()?.let{
            android.util.Log.w("MyMusic","Tag write failed",it)
            json.put("error",if(it is IllegalStateException)it.message else "Could not write the song file.")
+         }
+         return newFixedLengthResponse(Response.Status.OK,"application/json",json.toString())
+       }
+       if(path.startsWith("delete/")){
+         if(s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)
+         s.parseBody(HashMap())
+         val result=runCatching { Replacement.delete(this@Music,key) }
+         val json=JSONObject().put("deleted",result.isSuccess)
+         result.exceptionOrNull()?.let{
+           android.util.Log.w("MyMusic","Delete failed",it)
+           json.put("error",if(it is IllegalStateException)it.message else "Could not delete the song.")
          }
          return newFixedLengthResponse(Response.Status.OK,"application/json",json.toString())
        }

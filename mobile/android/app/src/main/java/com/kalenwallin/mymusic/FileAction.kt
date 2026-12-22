@@ -33,7 +33,8 @@ class FileAction:Activity(){
             return
         }
         runCatching{
-            val grant=MediaStore.createWriteRequest(contentResolver,listOf(uri))
+            val grant=if(intent.getStringExtra("op")=="delete")MediaStore.createDeleteRequest(contentResolver,listOf(uri))
+                else MediaStore.createWriteRequest(contentResolver,listOf(uri))
             startIntentSenderForResult(grant.intentSender,8,null,0,0,0)
         }.onFailure{request?.let { Replacement.answer(it,false) };done("Cannot request permission for this song")}
     }

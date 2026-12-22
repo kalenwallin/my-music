@@ -587,6 +587,26 @@ em {
   color: var(--muted);
   font-size: 14px;
 }
+/* Calculate missing ReplayGain: the songs without a gain, each with the reason. */
+.dialog .failures {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dialog .failures li {
+  padding: 9px 22px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.dialog .failures small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.dialog .failures .reason {
+  color: inherit;
+}
 .dialog .folder {
   display: flex;
   align-items: center;

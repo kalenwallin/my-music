@@ -8,6 +8,7 @@ import { nameSplitter } from "./separators";
 import { albumAccent, type AlbumAccent } from "./albumAccent";
 import { exclude, folderOf, isExcluded } from "./folders";
 import { ExcludedFolders } from "./ExcludedFolders";
+import { GainFailures } from "./GainFailures";
 import { controls as glyph } from "./PlayerIcons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -1566,7 +1567,11 @@ export default function Player({ phone = false }) {
                 {line(
                   AudioLines,
                   "Calculate missing ReplayGain",
-                  () => cfg("fillGains", !prefs.fillGains),
+                  // With songs that could not be measured, show them. The dialog can turn it off.
+                  () =>
+                    prefs.fillGains && s.gains?.phase === "done" && s.gains.failed
+                      ? M("Could not measure")
+                      : cfg("fillGains", !prefs.fillGains),
                   prefs.fillGains ? fillStatus(s.gains) : "Off",
                 )}
                 {line(
@@ -2287,6 +2292,16 @@ export default function Player({ phone = false }) {
                 excluded={excluded}
                 change={(next) => cfg("excluded", next)}
                 back={folderBack}
+              />
+            )}
+            {modal === "Could not measure" && (
+              <GainFailures
+                load={() => api("gainFailures")}
+                track={(id) => map.get(id)}
+                turnOff={() => {
+                  cfg("fillGains", false);
+                  M("");
+                }}
               />
             )}
             {modal === "Song info" && t && (

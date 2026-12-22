@@ -28,6 +28,8 @@ class Music:Service(){
  // Android can reset its own when a file is edited or replaced.
  @Volatile private var added=emptyMap<String,Long>()
  val files get()=snapshot.files
+ /** The song's length in ms, or 0 when Android could not read it, as for a damaged file. */
+ fun duration(song:String)=snapshot.info[song]?.optString("duration")?.toLongOrNull()?:0L
  val library=MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
  val card by lazy{NowPlaying(this)}
  val info get()=snapshot.info
@@ -833,6 +835,10 @@ class Music:Service(){
            val cmd=JSONObject(body.getValue("postData"))
            val pcm=if(cmd.has("pcm"))android.util.Base64.decode(cmd.getString("pcm"),android.util.Base64.NO_WRAP) else null
            val task=FutureTask<String>{preview.request(cmd,pcm)}
+           main.post(task);task.get()
+         }
+         "gainFailures"->{
+           val task=FutureTask<String>{gainFill.failures().toString()}
            main.post(task);task.get()
          }
          "tracks"->snapshot.tracks

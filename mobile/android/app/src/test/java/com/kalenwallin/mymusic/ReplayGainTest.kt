@@ -38,4 +38,28 @@ class ReplayGainTest {
         short.add(FloatArray(19199) { 0.5f }, 19199)
         assertNull(Loudness.gain(listOf(short.blocks())))
     }
+
+    @Test fun explainsWhyASongHasNoGain() {
+        val file = java.io.File.createTempFile("song", ".mp3")
+        try {
+            fun measured(peak: Double, vararg blocks: Double) = GainFill.failure(file, Result.success(Loudness.Measure(blocks, peak)))
+            fun failed(message: String, cause: Throwable? = null) =
+                GainFill.failure(file, Result.failure(IllegalStateException(message, cause)))
+            assertTrue(measured(0.5).startsWith("Too short"))
+            assertEquals("The song is completely silent.", measured(0.0, 0.0))
+            assertEquals("Too quiet to measure.", measured(0.00001, 1e-10))
+            assertEquals("The file is empty.", failed("Invalid data found when processing input"))
+            file.writeText("x")
+            assertEquals("The file is damaged or is not a supported audio file.",
+                failed("${file.path}: Invalid data found when processing input"))
+            assertEquals("The file has no audio track.", failed("Stream map '0:a:0' matches no streams."))
+            assertEquals("The audio has an unsupported sample rate or number of channels.",
+                failed("Broken pipe", IllegalStateException("Unsupported audio")))
+            assertEquals("The audio could not be decoded: ${file.name}: odd", failed("first\n${file.path}: odd\n"))
+            assertEquals("The audio could not be decoded.", failed(""))
+        } finally { file.delete() }
+        assertEquals("The file no longer exists.", failedMissing(file))
+    }
+
+    private fun failedMissing(file: java.io.File) = GainFill.failure(file, Result.failure(IllegalStateException("No such file")))
 }

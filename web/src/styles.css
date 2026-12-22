@@ -36,8 +36,11 @@ main {
   --fg: #191919;
   --muted: #666;
   --green: #008056;
-  --accent: var(--green) !important;
   color-scheme: light;
+}
+/* The preset accents are too pale for Light. Accents from album art come in a darker shade. */
+.Light:not([data-art-accent]) {
+  --accent: var(--green) !important;
 }
 button,
 input,

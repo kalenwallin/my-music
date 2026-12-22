@@ -5,6 +5,7 @@ import { MostPlayedImage, artistRanks, makeReport } from "./MostPlayedImage";
 import { NowPlayingPane } from "./NowPlayingPane";
 import { ReadReplayGain, SongInfo, decibels, type GainChoice } from "./SongInfo";
 import { nameSplitter } from "./separators";
+import { albumAccent, type AlbumAccent } from "./albumAccent";
 import { exclude, folderOf, isExcluded } from "./folders";
 import { ExcludedFolders } from "./ExcludedFolders";
 import { controls as glyph } from "./PlayerIcons";
@@ -155,6 +156,28 @@ function useBackdrop(art: string, phone: boolean, light: boolean) {
   if (!art || phone) return art;
   if (light) return "/" + art;
   return preview?.src === src ? preview.url : "";
+}
+
+// The accent colors of the art at this URL. The last song's stay until the next art has loaded.
+function useAlbumAccent(src: string) {
+  const [colors, setColors] = useState<AlbumAccent>();
+  useEffect(() => {
+    if (!src) return setColors(undefined);
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 48;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx?.drawImage(image, 0, 0, 48, 48);
+      setColors(ctx ? albumAccent(ctx.getImageData(0, 0, 48, 48).data) : undefined);
+    };
+    image.onerror = () => setColors(undefined);
+    image.src = src;
+    return () => {
+      image.onload = image.onerror = null;
+    };
+  }, [src]);
+  return src ? colors : undefined;
 }
 
 function Art({ id, large = false, t }: { id?: string; large?: boolean; t?: Track }) {
@@ -675,7 +698,6 @@ export default function Player({ phone = false }) {
     const split=nameSplitter(prefs.split || ";")
     return (name?:string)=>split(name?.trim()||"<unknown>")
   }, [prefs.split]);
-  const accent = prefs.accent || "#65ffac";
   const excluded: string[] = prefs.excluded || [];
   // The phone's scan already leaves out excluded folders. Filtering here too hides a folder as
   // soon as it is excluded, before the rescan arrives.
@@ -770,6 +792,11 @@ export default function Player({ phone = false }) {
   const now = map.get(s.id);
   const art = gradient && s.id ? artUrl(s.id, now) : "";
   const backdrop = useBackdrop(art, phone, prefs.theme === "Light");
+  const accentArt = prefs.accentFromArt && s.id ? artUrl(s.id, now) : "";
+  const artAccent = useAlbumAccent(accentArt && !phone ? "/" + accentArt : accentArt);
+  // The chosen color also stands in for songs without art or whose art has no color.
+  const chosenAccent = prefs.accent || "#65ffac";
+  const accent = artAccent?.dark || chosenAccent;
   if (!db)
     return (
       <main className="splash">
@@ -980,7 +1007,10 @@ export default function Player({ phone = false }) {
     M("");
   }
   function cfg(key: string, value: any) {
-    send("settings", { value: { ...prefs, [key]: value } });
+    configure({ [key]: value });
+  }
+  function configure(changes: Record<string, any>) {
+    send("settings", { value: { ...prefs, ...changes } });
   }
   function menu(i: string, m = "Song") {
     A(i);
@@ -1122,10 +1152,11 @@ export default function Player({ phone = false }) {
   return (
     <main
       data-gradient={gradient}
+      data-art-accent={!!artAccent || undefined}
       className={(phone ? "phone " : "") + (prefs.theme || "")}
       style={
         {
-          "--accent": accent,
+          "--accent": artAccent && prefs.theme === "Light" ? artAccent.light : accent,
           "--artwork": backdrop ? `url("${backdrop}")` : "none",
         } as any
       }
@@ -1548,14 +1579,33 @@ export default function Player({ phone = false }) {
                       {x}
                     </button>
                   ))}
-                  {["#65ffac", "#8ecaff", "#ffbb70", "#ffa4ce"].map((x) => (
-                    <button
-                      key={x}
-                      style={{ background: x }}
-                      aria-label={x}
-                      onClick={() => cfg("accent", x)}
-                    />
-                  ))}
+                </div>
+                <h4 id="accent-color">Accent color</h4>
+                <div
+                  className="chips gradient-options"
+                  role="group"
+                  aria-labelledby="accent-color"
+                >
+                  <button
+                    aria-pressed={!!prefs.accentFromArt}
+                    title="Match the album art of the song that is playing"
+                    onClick={() => cfg("accentFromArt", true)}
+                  >
+                    <Disc3 />
+                    Album art
+                  </button>
+                  {["#65ffac", "#8ecaff", "#ffbb70", "#ffa4ce"].map((x) => {
+                    const pressed = !prefs.accentFromArt && chosenAccent === x;
+                    return (
+                      <button
+                        key={x}
+                        style={{ background: x, borderColor: pressed ? "var(--fg)" : undefined }}
+                        aria-label={x}
+                        aria-pressed={pressed}
+                        onClick={() => configure({ accent: x, accentFromArt: false })}
+                      />
+                    );
+                  })}
                 </div>
                 <h4 id="notification-logo">Notification logo color</h4>
                 <div

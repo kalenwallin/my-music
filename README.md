@@ -20,6 +20,10 @@ Android also backs up playlists, favorites, counts, tag overrides, queues and se
 
 M3U exports use phone-relative paths.
 
+## Accent color
+
+Settings → Appearance → Accent color offers four fixed colors and **Album art**, which takes the most prominent color of the current song's cover and adjusts it to stay readable. Songs without art, or with black and white art, use the last fixed color you chose. In the Light theme the fixed colors are replaced by green.
+
 ## Audio cutter
 
 Choose **⋯ → Audio cutter** on a song. MyMusic pauses playback and opens the waveform. Web previews follow the selected output. With Android selected, the Mac streams the edited preview to the updated phone app. Returning from the cutter starts the current queue song on the selected output. Replacing that song starts the edited version from the beginning. Trim, split, remove sections, preview the kept blocks, adjust fades and undo or redo edits. Each time you open the cutter, it loads the selected song from the library. Closing the cutter discards unsaved edits.

@@ -493,6 +493,8 @@ em {
   padding: 8px;
   gap: 8px;
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #8886 transparent;
 }
 .chips button {
   border: 1px solid var(--line);

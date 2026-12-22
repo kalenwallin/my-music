@@ -5,6 +5,7 @@ import android.content.*
 import android.graphics.*
 import android.media.MediaMetadata
 import android.net.Uri
+import android.os.Bundle
 import android.widget.RemoteViews
 import java.util.concurrent.Executors
 
@@ -59,6 +60,8 @@ class NowPlaying(private val service:Music){
         return Notification.Builder(service,"music")
             .setSmallIcon(R.drawable.np_wave).setShowWhen(false)
             .setOnlyAlertOnce(true).setOngoing(true).setColorized(true).setColor(scheme.background)
+            // Samsung shows the launcher icon unless asked for the small icon, which it colours to match the art.
+            .addExtras(Bundle().apply{putBoolean("android.showSmallIcon",true)})
             .apply{if(android.os.Build.VERSION.SDK_INT>=31)setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)}
             .setSubText(album.ifBlank{null}).setContentTitle(title).setContentText(artist)
             .setCustomContentView(views(false)).setCustomBigContentView(views(true))

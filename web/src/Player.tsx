@@ -9,7 +9,7 @@ import { albumAccent, type AlbumAccent } from "./albumAccent";
 import { exclude, folderOf, isExcluded } from "./folders";
 import { ExcludedFolders } from "./ExcludedFolders";
 import { controls as glyph } from "./PlayerIcons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   ImagePlus,
@@ -338,6 +338,11 @@ export default function Player({ phone = false }) {
   // A queue opened on the Queues tab without playing it; "" shows the playing queue.
   const [viewing, V] = useState("");
   useEffect(() => V(""), [s.active]);
+  // Set when a queue is opened, until its current song has been scrolled to the middle.
+  const [centering, setCentering] = useState(false);
+  // Rows above a centered song stay unrendered, held open by a spacer, until scrolled to.
+  const [skip, setSkip] = useState(0);
+  const [rowHeight, setRowHeight] = useState(72);
   const [seek, setSeek] = useState<number>();
   // Unsaved album art in the tag editor: a new picture, or a mark ("none" removes, "" restores).
   const [cover, setCover] = useState<{ image?: string; preview?: string; mark?: string }>();
@@ -662,7 +667,9 @@ export default function Player({ phone = false }) {
     R("");
     M("");
     L(100);
+    setSkip(0);
     list.current?.scrollTo(0, 0);
+    setCentering(i === 0);
   }
   const folderBack = useRef<() => boolean>(undefined);
   function back() {
@@ -786,6 +793,28 @@ export default function Player({ phone = false }) {
     () => (favoritesOnly ? unfiltered.filter((track) => favorites.has(track.id)) : unfiltered),
     [unfiltered, favoritesOnly, favorites],
   );
+  // An inactive queue marks the song it will resume from rather than the one playing.
+  const mark = tab === 0 && shown !== s.active ? viewed?.ids[viewed.index || 0] : s.id;
+  const from = Math.min(skip, Math.max(0, rows.length - 50));
+  useLayoutEffect(() => {
+    if (!centering) return;
+    const index = rows.findIndex((t) => t.id === mark);
+    // Rows load in batches, so first render those around the song.
+    if (index >= 0 && limit < Math.min(index + 50, rows.length)) {
+      setSkip(Math.max(0, index - 50));
+      return L(index + 50);
+    }
+    const box = list.current,
+      row = box?.querySelectorAll<HTMLElement>("[data-row]")[index - from];
+    if (box && row) {
+      // The spacer above has to be the right height before scrolling.
+      if (row.offsetHeight !== rowHeight) return setRowHeight(row.offsetHeight);
+      const a = box.getBoundingClientRect(),
+        b = row.getBoundingClientRect();
+      box.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
+    }
+    setCentering(false);
+  }, [centering, limit, rowHeight]);
   const gradient =
     tab === 1 && menuGradient === "Never"
       ? "player"
@@ -815,8 +844,6 @@ export default function Player({ phone = false }) {
   const current = tab === 0 ? viewed?.ids : tab === 6 ? lists[page] : undefined;
   const positions: string[] =
     favoritesOnly && current ? current.filter((id: string) => favorites.has(id)) : current || [];
-  // An inactive queue marks the song it will resume from rather than the one playing.
-  const mark = tab === 0 && shown !== s.active ? viewed?.ids[viewed.index || 0] : s.id;
   function play(id: string, shuffle = false) {
     M("");
     if (!ids.length) return;
@@ -872,7 +899,9 @@ export default function Player({ phone = false }) {
   function view(n: string) {
     V(n);
     L(100);
+    setSkip(0);
     list.current?.scrollTo(0, 0);
+    setCentering(true);
   }
   // Shuffle keeps the queue's current song first, so playback is not interrupted.
   async function shuffleQueue(name: string) {
@@ -1298,6 +1327,8 @@ export default function Player({ phone = false }) {
             onScroll={(e) => {
               const el = e.currentTarget;
               if (el.scrollTop + el.clientHeight > el.scrollHeight - 600) L(limit + 100);
+              const above = Math.floor(el.scrollTop / rowHeight);
+              if (above - 15 < skip) setSkip(Math.max(0, above - 50));
             }}
           >
             {tab === 6 && !page && (
@@ -1387,9 +1418,12 @@ export default function Player({ phone = false }) {
                 )}
             {browsing &&
               !byArtist &&
-              rows.slice(0, limit).map((r, i) => (
+              from > 0 && <div style={{ height: from * rowHeight }} />}
+            {browsing &&
+              !byArtist &&
+              rows.slice(from, limit).map((r, i) => (
                 <div
-                  key={r.id + ":" + i}
+                  key={r.id + ":" + (from + i)}
                   data-row
                   aria-current={(tab === 0 && shown === s.active && r.id === s.id) || undefined}
                   className={"track " + (r.id === mark ? "on" : "")}
@@ -1397,7 +1431,9 @@ export default function Player({ phone = false }) {
                   {current &&
                     !order &&
                     !query &&
-                    handle("Drag to move " + r.title, (e) => dragRow(e, i, moveSong))}
+                    handle("Drag to move " + r.title, (e) =>
+                      dragRow(e, i, (a, b) => moveSong(from + a, from + b)),
+                    )}
                   <button className="row" onClick={() => play(r.id)}>
                     <Art id={r.id} t={r} />
                     <span>
@@ -1675,6 +1711,7 @@ export default function Player({ phone = false }) {
               onChange={(e) => {
                 Q(e.target.value);
                 L(100);
+                setSkip(0);
                 list.current?.scrollTo(0, 0);
               }}
             />
@@ -1692,6 +1729,7 @@ export default function Player({ phone = false }) {
                     setPlaylistFilter(!favoritesOnly);
                   }
                   L(100);
+                  setSkip(0);
                   list.current?.scrollTo(0, 0);
                 }}
               >

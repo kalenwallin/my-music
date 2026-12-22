@@ -24,7 +24,8 @@ class Music:Service(){
  @Volatile private var snapshot=LibrarySnapshot(emptyMap(),emptyMap(),"[]",System.currentTimeMillis(),emptySet())
  // Settings → Library → Excluded folders, paths relative to shared storage.
  @Volatile private var excluded=emptyList<String>()
- // Dates added imported from Musicolet, in seconds by song. Android resets its own when a file is replaced.
+ // The date each song was added, in seconds: from Musicolet, else Android's when MyMusic first saw the song.
+ // Android can reset its own when a file is edited or replaced.
  @Volatile private var added=emptyMap<String,Long>()
  val files get()=snapshot.files
  val library=MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
@@ -163,6 +164,7 @@ class Music:Service(){
        report()
      }
    }
+   if(libraryReady && info.keys.any{it !in added})main.post{if(rememberDates())save()}
  }
  private fun excludedFolders(settings:JSONObject?):List<String>{
    val list=settings?.optJSONArray("excluded")?:return emptyList()
@@ -179,17 +181,28 @@ class Music:Service(){
    val dates=state.optJSONObject("added")?:return emptyMap()
    return dates.keys().asSequence().associateWith{dates.optLong(it)}.filterValues{it>0}
  }
+ // Keep the date of songs seen for the first time. Returns whether there were any.
+ private fun rememberDates():Boolean{
+   val dates=db.optJSONObject("added")?:JSONObject().also{db.put("added",it)}
+   var found=false
+   for((key,row) in info){
+     val date=row.optLong("date_added")
+     if(date>0&&!dates.has(key)){dates.put(key,date);found=true}
+   }
+   if(found)added=addedDates(db)
+   return found
+ }
  // One-time import of added.json, which tools/dates.py makes from a Musicolet backup.
  private fun importDates(){
    val seed=File(getExternalFilesDir(null),"added.json")
-   if(db.has("added")||!seed.exists())return
+   if(db.has("datesImported")||!seed.exists())return
    val src=runCatching{JSONObject(seed.readText())}.getOrElse{android.util.Log.w("MyMusic","Date import failed",it);return}
-   val dates=JSONObject()
+   val dates=db.optJSONObject("added")?:JSONObject().also{db.put("added",it)}
    for((key,file) in files){
      val date=src.optLong(file.path.removePrefix("/storage/emulated/0/"))
      if(date>0)dates.put(key,date)
    }
-   db.put("added",dates)
+   db.put("datesImported",true)
    added=addedDates(db)
    save()
    scan()
@@ -395,8 +408,9 @@ class Music:Service(){
          "restore"->{
            val data=c.getJSONObject("value")
            for(k in listOf("lists","counts","queues","tags","settings","recent"))data.getJSONObject(k)
-           // Backups made before the date import keep the current dates.
-           if(!data.has("added"))db.optJSONObject("added")?.let{data.put("added",it)}
+           // Keep the dates of songs the backup doesn't know.
+           val dates=data.optJSONObject("added")?:JSONObject().also{data.put("added",it)}
+           for((key,date) in added)if(!dates.has(key))dates.put(key,date)
            playing=false;release();db=data;indexCovers();readExcluded()
            added=addedDates(db);scheduleScan()
            pos=queue?.optInt("pos")?:0;load()
@@ -594,7 +608,7 @@ class Music:Service(){
      val state=readState()
      excluded=excludedFolders(state.optJSONObject("settings"))
      added=addedDates(state)
-     scan();importData(state);importDates();libraryReady=true;main.post{report()}
+     scan();importData(state);importDates();if(rememberDates())save();libraryReady=true;main.post{report()}
    }
  }
  private fun imageBounds(bytes:ByteArray)=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}.also{

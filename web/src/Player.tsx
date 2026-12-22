@@ -1096,29 +1096,17 @@ export default function Player({ phone = false }) {
       {now && (
         <div className="actions">
           {btn(Heart, "Favorite", () => add("Favorites", s.id), fav.includes(s.id))}
-          {btn(phone ? glyph.Info : Info, "Song info", () => menu(s.id, "Song info"))}
-          {btn(phone ? glyph.Add : ListPlus, "Add to playlists", () => menu(s.id, "Playlists"))}
-          {btn(phone ? glyph.Options : Ellipsis, "Song options", () => menu(s.id))}
-          {phone ? (
-            <>
-              {btn(
-                glyph.RepeatOne,
-                "Repeat song",
-                () => cfg("repeat", prefs.repeat === "One" ? "Off" : "One"),
-                prefs.repeat === "One",
-              )}
-              <i className="divider" />
-            </>
-          ) : (
-            device
-          )}
+          {btn(Info, "Song info", () => menu(s.id, "Song info"))}
+          {btn(ListPlus, "Add to playlists", () => menu(s.id, "Playlists"))}
+          {btn(Ellipsis, "Song options", () => menu(s.id))}
+          {device}
           {btn(
-            phone ? glyph.RepeatAll : prefs.repeat === "One" ? Repeat1 : Repeat,
+            prefs.repeat === "One" ? Repeat1 : Repeat,
             "Repeat " + (prefs.repeat || "Off"),
             () => M("Repeat"),
-            !!prefs.repeat && prefs.repeat !== "Off" && (!phone || prefs.repeat !== "One"),
+            !!prefs.repeat && prefs.repeat !== "Off",
           )}
-          {btn(phone ? glyph.Order : Shuffle, "Shuffle queue", () => shuffleQueue(s.active))}
+          {btn(Shuffle, "Shuffle queue", () => shuffleQueue(s.active))}
         </div>
       )}
       {progress}

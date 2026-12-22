@@ -1,9 +1,9 @@
 // Draw the phone controls in a 24-unit grid. Solid paths avoid the rounded
 // stroke caps and doubled edges of a filled outline icon.
-function glyph(path: string, grid = 24) {
+function glyph(path: string) {
   return function PlayerGlyph() {
     return (
-      <svg aria-hidden="true" viewBox={`0 0 ${grid} ${grid}`} className="glyph">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="glyph">
         <path fillRule="evenodd" d={path} />
       </svg>
     );
@@ -28,11 +28,6 @@ export const phoneTabs = [
   ),
   glyph(dot + "M12 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4ZM12 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4Z"),
 ];
-// The repeat marks and order arrows need finer geometry than the navigation icons.
-const repeat = [
-  "M18 39V18H60L54.5 12.5L59.5 7.5L73 21L59.5 35L54.5 30L60 25H25V39Z",
-  "M66 45V66H24L29.5 71.5L24.5 76.5L11 63L24.5 49L29.5 54L24 59H59V45Z",
-].join(" ");
 export const controls = {
   Previous: glyph("M4 4H6.7V20H4ZM7 12L20 3.5V20.5Z"),
   Next: glyph("M20 4H17.3V20H20ZM17 12L4 3.5V20.5Z"),
@@ -42,8 +37,6 @@ export const controls = {
   Pause: glyph("M5 4h5v16H5ZM14 4h5v16h-5Z"),
   Volume: glyph("M3 9H7L12 4V20L7 15H3ZM14 8c4 1.5 4 6.5 0 8Z"),
   Levels: glyph("M4 10H8V18H4ZM10 2H14V18H10ZM16 7H20V18H16Z"),
-  Info: glyph(circle + "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16ZM11 7H13V9H11ZM11 11H13V17H11Z"),
-  Add: glyph("M2 6H14V8H2ZM2 10H14V12H2ZM2 14H10V16H2ZM16 10H18V14H22V16H18V20H16V16H12V14H16Z"),
   // Two bars, like a Material drag handle.
   Drag: glyph("M4 8.5H20V10.5H4ZM4 13.5H20V15.5H4Z"),
   Options: glyph(
@@ -51,14 +44,6 @@ export const controls = {
       dot +
       "M18 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4Z",
   ),
-  RepeatOne: glyph(repeat + "M37 35L43 32H47V53H41.5V38L37 40Z", 84),
-  RepeatAll: glyph(
-    repeat +
-      "M42 33C52 33 52 46 46 49L49 52L46 55L42 51C31.5 51 31.5 33 42 33Z" +
-      "M42 37C37.5 37 37.5 47 42 47C46.5 47 46.5 37 42 37Z",
-    84,
-  ),
-  Order: glyph("M8 21H54V11L71 24.5L54 38V28H8Z M8 56H54V46L71 59.5L54 73V63H8Z", 84),
   // Album art buttons in the tag editor.
   Edit: glyph(
     "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75ZM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75Z",

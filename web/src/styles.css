@@ -1273,11 +1273,7 @@ article > .player .art,
   min-height: 21px;
   letter-spacing: -0.1px;
 }
-.phone .actions .lucide-heart {
-  width: 22px;
-  height: 22px;
-}
-.phone .actions {
+.phone .player > .actions:last-child {
   color: var(--muted);
 }
 .phone .actions button {
@@ -1372,19 +1368,9 @@ main:not(.phone) .actions:last-child button {
   .phone .actions:not(:last-child) {
     height: 48px;
     display: grid;
-    grid-template-columns: repeat(4, 11.79%) 1fr 7% 1px 7% 12.2%;
-    padding-left: 1%;
-    padding-right: 0.6%;
+    grid-template-columns: repeat(7, 1fr);
     width: 100%;
     justify-content: normal;
-  }
-  .phone .actions:not(:last-child) > button:nth-child(5) {
-    grid-column: 6;
-  }
-  .phone .divider {
-    height: 21px;
-    background: currentColor;
-    opacity: 0.25;
   }
   .phone .progress {
     height: 48px;

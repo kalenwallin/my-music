@@ -70,7 +70,11 @@ export default function Cutter({ songId, accent, close, ref }) {
         const output = path + ".edited." + ext;
         const session = await FFmpegKit.executeWithArguments(renderArgs(path, output, blocks, ext, replace && !file.current.libraryId));
         if (!ReturnCode.isSuccess(await session.getReturnCode()))
-          throw Error("Cannot encode this track. Try WAV.");
+          throw Error(
+            "Could not save as " + ext.toUpperCase() + "." +
+              // A replacement has to keep the original's format.
+              (replace ? " Original unchanged." : ext === "wav" ? "" : " Try WAV."),
+          );
         let gain = "";
         if (replace) {
           const measured = await FFmpegKit.executeWithArguments(loudnessArgs(output));

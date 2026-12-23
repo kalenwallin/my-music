@@ -775,7 +775,13 @@ export default function Editor({ mobile = false, song = {} }) {
                 </p>
                 <label>
                   Format
-                  <select value={ext} onChange={(e) => E(e.target.value)}>
+                  <select
+                    value={ext}
+                    onChange={(e) => {
+                      E(e.target.value);
+                      N(""); // An error from the last format no longer applies.
+                    }}
+                  >
                     {Object.entries(formats).map(([key, f]) => (
                       <option key={key} value={key}>
                         {key.toUpperCase()} · {f[2] ? f[2] + "bps" : "Lossless"}

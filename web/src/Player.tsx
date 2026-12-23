@@ -448,6 +448,9 @@ export default function Player({ phone = false }) {
     setAsk(undefined);
   }
   const swipe = useRef(0);
+  // The repeat mode just tapped, shown until the phone has saved it.
+  const [tappedRepeat, setTappedRepeat] = useState("");
+  const wantedRepeat = useRef("");
   // Removes a song from the queue as it is when a swipe ends, not as it was when it began.
   const unqueue = useRef((_id: string) => {});
   const last = useRef<any>({}),
@@ -752,7 +755,8 @@ export default function Player({ phone = false }) {
   }, [page, tab, modal, ask, picker, zoom, working]);
   const prefs = db?.settings || {};
   // A mode that no longer exists, such as the old "Pause", plays as Off.
-  const repeat: string = prefs.repeat in repeatNames ? prefs.repeat : "Off";
+  const repeat: string =
+    tappedRepeat || (prefs.repeat in repeatNames ? prefs.repeat : "Off");
   const splitNames = useMemo(() => {
     const split=nameSplitter(prefs.split || ";")
     return (name?:string)=>split(name?.trim()||"<unknown>")
@@ -1184,6 +1188,22 @@ export default function Player({ phone = false }) {
   function configure(changes: Record<string, any>) {
     send("settings", { value: { ...prefs, ...changes } });
   }
+  // Each tap moves to the next mode. The phone takes one change at a time, so taps made while
+  // one is being saved only change which mode is saved after it.
+  async function cycleRepeat() {
+    const modes = Object.keys(repeatNames);
+    const saving = !!wantedRepeat.current;
+    wantedRepeat.current = modes[(modes.indexOf(repeat) + 1) % modes.length];
+    setTappedRepeat(wantedRepeat.current);
+    if (saving) return;
+    let saved = "";
+    while (saved !== wantedRepeat.current) {
+      saved = wantedRepeat.current;
+      if (!(await send("settings", { value: { ...prefs, repeat: saved } }))) break;
+    }
+    wantedRepeat.current = "";
+    setTappedRepeat("");
+  }
   function menu(i: string, m = "Song") {
     A(i);
     M(m);
@@ -1305,7 +1325,7 @@ export default function Player({ phone = false }) {
           {btn(
             repeat === "One" ? Repeat1 : Repeat,
             "Repeat " + repeatNames[repeat],
-            () => M("Repeat"),
+            cycleRepeat,
             repeat !== "Off",
           )}
           {btn(Shuffle, "Shuffle queue", () => shuffleQueue(s.active))}
@@ -1629,7 +1649,7 @@ export default function Player({ phone = false }) {
                   s.mac ? "Mac" : "Phone",
                 )}
                 {line(AudioLines, "Speed and pitch", () => M("Speed and pitch"))}
-                {line(Repeat, "Repeat", () => M("Repeat"), repeatNames[repeat])}
+                {line(Repeat, "Repeat", cycleRepeat, repeatNames[repeat])}
                 <h4>Library</h4>
                 {line(
                   Clock3,
@@ -2102,13 +2122,6 @@ export default function Player({ phone = false }) {
                   />
                 </label>
               ))}
-            {modal === "Repeat" &&
-              Object.entries(repeatNames).map(([k, label]) =>
-                line(Repeat, label, () => {
-                  cfg("repeat", k);
-                  M("");
-                }),
-              )}
             {modal === "Sort" &&
               [
                 "Original",

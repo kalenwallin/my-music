@@ -910,6 +910,22 @@ label input:focus-visible {
 label:has(> input:focus-visible) {
   color: var(--accent);
 }
+/* Volume: a slider between − and + buttons, one step of the phone's volume each. */
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -8px 12px 0;
+}
+.volume input {
+  flex: 1;
+}
+.volume button:disabled {
+  color: var(--muted);
+  opacity: 0.5;
+  cursor: default;
+  background: none;
+}
 /* Album art in the tag editor, with round edit and remove buttons over its centre. */
 .cover-edit {
   position: relative;

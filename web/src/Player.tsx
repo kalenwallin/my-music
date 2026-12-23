@@ -46,6 +46,7 @@ import {
   X,
   Music2,
   Plus,
+  Minus,
   Settings,
   ChevronUp,
   ChevronDown,
@@ -665,6 +666,14 @@ export default function Player({ phone = false }) {
     } catch {
       O(true);
     }
+  }
+  // Shown before the phone answers, so quick taps on + and − each count.
+  function setVolume(volume: number) {
+    const { max } = last.current;
+    volume = Math.max(0, Math.min(max, volume));
+    last.current = { ...last.current, volume };
+    S(last.current);
+    send("volume", { value: volume });
   }
   useEffect(() => {
     let alive = true,
@@ -2098,15 +2107,34 @@ export default function Player({ phone = false }) {
               </>
             )}
             {modal === "Volume" && (
-              <label>
-                Phone volume
-                <input
-                  type="range"
-                  max={s.max}
-                  value={s.volume}
-                  onChange={(e) => send("volume", { value: +e.target.value })}
-                />
-              </label>
+              <>
+                <label htmlFor="volume">Phone volume</label>
+                <div className="volume">
+                  <button
+                    aria-label="Decrease volume"
+                    title="Decrease volume"
+                    disabled={!s.volume}
+                    onClick={() => setVolume(last.current.volume - 1)}
+                  >
+                    <Minus />
+                  </button>
+                  <input
+                    id="volume"
+                    type="range"
+                    max={s.max}
+                    value={s.volume}
+                    onChange={(e) => setVolume(+e.target.value)}
+                  />
+                  <button
+                    aria-label="Increase volume"
+                    title="Increase volume"
+                    disabled={s.volume >= s.max}
+                    onClick={() => setVolume(last.current.volume + 1)}
+                  >
+                    <Plus />
+                  </button>
+                </div>
+              </>
             )}
             {modal === "Crossfade" &&
               [0, 1, 2, 3, 5, 8, 10].map((n) =>

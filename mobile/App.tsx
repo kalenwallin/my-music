@@ -5,6 +5,7 @@ import {
   BackHandler,
   Linking,
   AppState,
+  Keyboard,
   View,
   Text,
   Pressable,
@@ -116,7 +117,17 @@ function Library() {
     });
     return () => sub.remove();
   }, []);
-  const bars = `document.documentElement.style.cssText += ";--top:${top}px;--bottom:${bottom}px";true;`;
+  // The keyboard covers the navigation bar and the page ends at its top, so while it's open the
+  // page needs no space for the bar.
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const subs = [
+      Keyboard.addListener("keyboardDidShow", () => setTyping(true)),
+      Keyboard.addListener("keyboardDidHide", () => setTyping(false)),
+    ];
+    return () => subs.forEach((sub) => sub.remove());
+  }, []);
+  const bars = `document.documentElement.style.cssText += ";--top:${top}px;--bottom:${typing ? 0 : bottom}px";true;`;
   useEffect(() => {
     ref.current?.injectJavaScript(bars);
   }, [bars]);

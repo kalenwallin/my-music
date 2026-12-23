@@ -280,6 +280,9 @@ header.queue-tools {
 }
 .queue-tools .count {
   flex: 1;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
   min-width: 0;
   text-align: center;
   font-size: 14px;
@@ -325,6 +328,28 @@ header.queue-tools {
   background: var(--panel);
   box-shadow: 0 8px 24px #0009;
   cursor: grabbing;
+}
+/* Queue rows swiped right uncover a label that turns red once letting go removes the song. */
+.list:has(> .swipeable) {
+  overflow-x: hidden;
+}
+.swipeable {
+  touch-action: pan-y;
+}
+[data-swiping]::before {
+  content: "Remove";
+  position: absolute;
+  inset: 0 100% 0 -100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 20px;
+  background: #555;
+  color: white;
+  font-weight: 600;
+}
+[data-swiping="remove"]::before {
+  background: #c62f3b;
 }
 .dialog .queue {
   display: flex;

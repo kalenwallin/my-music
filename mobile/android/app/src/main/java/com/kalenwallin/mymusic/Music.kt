@@ -315,7 +315,7 @@ class Music:Service(){
          p.setVolume(gain*ratio,gain*ratio)
          tail?.setVolume(previousGain*(1-ratio),previousGain*(1-ratio))
          if(ratio>=1f){tail?.release();tail=null}
-       }else if(fade>0 && remaining in 200..fade && p.duration>2*fade && settings.optString("repeat")!="Pause" && (playbackOrder().at(1)>=0||settings.optString("repeat") in listOf("All","One"))){
+       }else if(fade>0 && remaining in 200..fade && p.duration>2*fade && (playbackOrder().at(1)>=0||settings.optString("repeat") in listOf("All","One"))){
          p.setOnCompletionListener(null)
          previousGain=gain;tail=p;mp=null;prepared=false;blending=true
          step(1,true)
@@ -380,7 +380,7 @@ class Music:Service(){
    val order=playbackOrder()
    val offset=if(end&&repeat=="One")0 else delta
    val next=order.at(offset,wrap=true)
-   playing=next>=0 && !(end&&(repeat=="Pause"||(order.at(offset)<0&&repeat!="All")))
+   playing=next>=0 && !(end&&order.at(offset)<0&&repeat!="All")
    queue!!.put("index",next).put("pos",0)
    pos=0;load();save()
  }

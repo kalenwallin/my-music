@@ -98,8 +98,13 @@ const smart = [
 ];
 const FilledHeart = () => <Heart fill="currentColor" style={{ color: "var(--accent)" }} />;
 const special = [Library, Heart, Clock3, History, Flame, Ban];
-const time = (ms: number) =>
-  new Date(Math.max(0, ms || 0)).toISOString().slice(ms >= 3600000 ? 11 : 14, 19);
+// Hours keep counting past a day, for the length of a long queue.
+const time = (ms: number) => {
+  const minutes = new Date(Math.max(0, ms || 0)).toISOString().slice(14, 19);
+  return ms >= 3600000
+    ? String(Math.floor(ms / 3600000)).padStart(2, "0") + ":" + minutes
+    : minutes;
+};
 const unique = (a: string[]) => Array.from(new Set(a));
 const sort = (a: string, b: string) =>
   a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
@@ -272,6 +277,12 @@ const gradientOptions = ["All views", "Now playing only", "Never"] as const;
 const logoOptions = ["Blended", "White", "Foreground", "Background"] as const;
 type MenuGradient = (typeof gradientOptions)[number];
 
+// Repeat settings as stored, which the phone's player reads, and the names shown for them.
+const repeatNames: Record<string, string> = {
+  Off: "Off",
+  All: "Queue",
+  One: "Song",
+};
 export default function Player({ phone = false }) {
   // The phone has no menu beside the player and no such setting: only Now playing has the gradient.
   const [menuGradient, setMenuGradient] = useState<MenuGradient>(
@@ -437,6 +448,8 @@ export default function Player({ phone = false }) {
     setAsk(undefined);
   }
   const swipe = useRef(0);
+  // Removes a song from the queue as it is when a swipe ends, not as it was when it began.
+  const unqueue = useRef((_id: string) => {});
   const last = useRef<any>({}),
     rev = useRef(0),
     audio = useRef<HTMLAudioElement | null>(null),
@@ -738,6 +751,8 @@ export default function Player({ phone = false }) {
     (window as any).showNowPlaying = showNowPlaying;
   }, [page, tab, modal, ask, picker, zoom, working]);
   const prefs = db?.settings || {};
+  // A mode that no longer exists, such as the old "Pause", plays as Off.
+  const repeat: string = prefs.repeat in repeatNames ? prefs.repeat : "Off";
   const splitNames = useMemo(() => {
     const split=nameSplitter(prefs.split || ";")
     return (name?:string)=>split(name?.trim()||"<unknown>")
@@ -830,9 +845,15 @@ export default function Player({ phone = false }) {
   // An inactive queue marks the song it will resume from rather than the one playing.
   const mark = tab === 0 && shown !== s.active ? viewed?.ids[viewed.index || 0] : s.id;
   const from = Math.min(skip, Math.max(0, rows.length - 50));
-  // Follow the queue's current song as it changes, unless searching or dragging a row.
+  // Follow the queue's current song as it changes, unless searching or moving a row.
   useLayoutEffect(() => {
-    if (tab === 0 && !query && !list.current?.classList.contains("sorting")) setCentering(true);
+    if (
+      tab === 0 &&
+      !query &&
+      !list.current?.classList.contains("sorting") &&
+      !list.current?.querySelector("[data-swiping]")
+    )
+      setCentering(true);
   }, [mark, shown]);
   useLayoutEffect(() => {
     if (!centering) return;
@@ -1057,6 +1078,80 @@ export default function Player({ phone = false }) {
     handle.addEventListener("pointercancel", end);
     frame = requestAnimationFrame(scroll);
   }
+  unqueue.current = (id) => {
+    if (tab === 0 && current?.includes(id)) update(current.filter((i: string) => i !== id));
+  };
+  // Swipe a queue row to the right to remove its song. Vertical movement is left to scrolling.
+  function swipeRow(e: React.PointerEvent<HTMLElement>, id: string) {
+    if (!e.isPrimary || e.pointerType === "mouse" || (e.target as Element).closest(".handle"))
+      return;
+    const row = e.currentTarget,
+      pointer = e.pointerId,
+      width = row.offsetWidth,
+      x = e.clientX,
+      y = e.clientY;
+    let dx = 0,
+      swiping = false,
+      speed = 0,
+      lastX = x,
+      lastTime = e.timeStamp;
+    // Far enough, or a quick flick that is still moving right.
+    const removes = () => dx > width * 0.35 || (dx > 48 && speed > 0.6);
+    function stop() {
+      row.removeEventListener("pointermove", move);
+      row.removeEventListener("pointerup", end);
+      row.removeEventListener("pointercancel", end);
+    }
+    function move(ev: PointerEvent) {
+      if (ev.pointerId !== pointer) return;
+      dx = ev.clientX - x;
+      if (!swiping) {
+        const dy = Math.abs(ev.clientY - y);
+        if (Math.max(Math.abs(dx), dy) < 10) return;
+        if (dx <= dy) return stop();
+        swiping = true;
+        row.setPointerCapture(pointer);
+      }
+      if (ev.timeStamp > lastTime) {
+        speed = (ev.clientX - lastX) / (ev.timeStamp - lastTime);
+        lastX = ev.clientX;
+        lastTime = ev.timeStamp;
+      }
+      dx = Math.max(0, dx);
+      row.dataset.swiping = dx > width * 0.35 ? "remove" : "";
+      row.style.transform = `translateX(${dx}px)`;
+    }
+    function end(ev: PointerEvent) {
+      if (ev.pointerId !== pointer) return;
+      stop();
+      if (!swiping) return;
+      // Letting go must not also play the song.
+      const block = (click: Event) => {
+        click.stopPropagation();
+        click.preventDefault();
+      };
+      row.addEventListener("click", block, true);
+      setTimeout(() => row.removeEventListener("click", block, true), 50);
+      // A finger that rests before lifting is not a flick.
+      if (ev.timeStamp - lastTime > 80) speed = 0;
+      const remove = ev.type === "pointerup" && removes();
+      if (remove) row.dataset.swiping = "remove";
+      const slide = row.animate(
+        { transform: [`translateX(${dx}px)`, `translateX(${remove ? width : 0}px)`] },
+        { duration: 160, easing: "ease-out", fill: "forwards" },
+      );
+      slide.onfinish = () => {
+        if (remove) flushSync(() => unqueue.current(id));
+        // The row is gone once its song is removed; otherwise put it back.
+        row.style.transform = "";
+        delete row.dataset.swiping;
+        slide.cancel();
+      };
+    }
+    row.addEventListener("pointermove", move);
+    row.addEventListener("pointerup", end);
+    row.addEventListener("pointercancel", end);
+  }
   const handle = (label: string, fn: (e: React.PointerEvent) => void) => (
     <span className="handle" role="button" aria-label={label} title={label} onPointerDown={fn}>
       {phone ? <glyph.Drag /> : <GripVertical />}
@@ -1208,10 +1303,10 @@ export default function Player({ phone = false }) {
           {btn(Ellipsis, "Song options", () => menu(s.id))}
           {device}
           {btn(
-            prefs.repeat === "One" ? Repeat1 : Repeat,
-            "Repeat " + (prefs.repeat || "Off"),
+            repeat === "One" ? Repeat1 : Repeat,
+            "Repeat " + repeatNames[repeat],
             () => M("Repeat"),
-            !!prefs.repeat && prefs.repeat !== "Off",
+            repeat !== "Off",
           )}
           {btn(Shuffle, "Shuffle queue", () => shuffleQueue(s.active))}
         </div>
@@ -1303,7 +1398,15 @@ export default function Player({ phone = false }) {
                   : btn(Play, "Play this queue", () => send("queue", { name: shown }))}
                 {btn(Shuffle, "Shuffle queue", () => shuffleQueue(shown))}
                 {btn(ArrowUpDown, "Sort", () => M("Sort"))}
-                <span className="count">
+                <button
+                  className="count"
+                  title="Scroll to current song"
+                  onClick={() => {
+                    // A search may be hiding the current song.
+                    Q("");
+                    setCentering(true);
+                  }}
+                >
                   <span>
                     <b>{positions.indexOf(mark) + 1}</b> / {positions.length}
                   </span>
@@ -1316,7 +1419,7 @@ export default function Player({ phone = false }) {
                       ),
                     ).replace(/^0(?=\d:)/, "")}
                   </small>
-                </span>
+                </button>
                 {btn(Save, "Save as playlist", saveList)}
                 {!phone && device}
                 {btn(Ellipsis, "Queue options", () => M("List options"))}
@@ -1469,7 +1572,10 @@ export default function Player({ phone = false }) {
                   key={r.id + ":" + (from + i)}
                   data-row
                   aria-current={(tab === 0 && shown === s.active && r.id === s.id) || undefined}
-                  className={"track " + (r.id === mark ? "on" : "")}
+                  className={
+                    "track " + (r.id === mark ? "on" : "") + (tab === 0 ? " swipeable" : "")
+                  }
+                  onPointerDown={tab === 0 ? (e) => swipeRow(e, r.id) : undefined}
                 >
                   {current &&
                     !order &&
@@ -1523,7 +1629,7 @@ export default function Player({ phone = false }) {
                   s.mac ? "Mac" : "Phone",
                 )}
                 {line(AudioLines, "Speed and pitch", () => M("Speed and pitch"))}
-                {line(Repeat, "Repeat", () => M("Repeat"), prefs.repeat || "Off")}
+                {line(Repeat, "Repeat", () => M("Repeat"), repeatNames[repeat])}
                 <h4>Library</h4>
                 {line(
                   Clock3,
@@ -1997,8 +2103,8 @@ export default function Player({ phone = false }) {
                 </label>
               ))}
             {modal === "Repeat" &&
-              ["Off", "All", "One", "Pause"].map((k) =>
-                line(Repeat, k === "Pause" ? "Load next and pause" : k, () => {
+              Object.entries(repeatNames).map(([k, label]) =>
+                line(Repeat, label, () => {
                   cfg("repeat", k);
                   M("");
                 }),

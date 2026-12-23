@@ -56,7 +56,6 @@ import {
   Upload,
   AudioLines,
   Pencil,
-  Save,
   Timer,
   Circle,
   CircleDot,
@@ -899,6 +898,7 @@ export default function Player({ phone = false }) {
   // The chosen color also stands in for songs without art or whose art has no color.
   const chosenAccent = prefs.accent || "#65ffac";
   const accent = artAccent?.dark || chosenAccent;
+  const themeAccent = artAccent && prefs.theme === "Light" ? artAccent.light : accent;
   if (!db)
     return (
       <main className="splash">
@@ -1085,7 +1085,7 @@ export default function Player({ phone = false }) {
   unqueue.current = (id) => {
     if (tab === 0 && current?.includes(id)) update(current.filter((i: string) => i !== id));
   };
-  // Swipe a queue row to the right to remove its song. Vertical movement is left to scrolling.
+  // Swipe a queue row to either side to remove its song. Vertical movement is left to scrolling.
   function swipeRow(e: React.PointerEvent<HTMLElement>, id: string) {
     if (!e.isPrimary || e.pointerType === "mouse" || (e.target as Element).closest(".handle"))
       return;
@@ -1099,8 +1099,9 @@ export default function Player({ phone = false }) {
       speed = 0,
       lastX = x,
       lastTime = e.timeStamp;
-    // Far enough, or a quick flick that is still moving right.
-    const removes = () => dx > width * 0.35 || (dx > 48 && speed > 0.6);
+    const far = () => Math.abs(dx) > width * 0.35;
+    // Far enough, or a quick flick that is still moving away.
+    const removes = () => far() || (Math.abs(dx) > 48 && speed * Math.sign(dx) > 0.6);
     function stop() {
       row.removeEventListener("pointermove", move);
       row.removeEventListener("pointerup", end);
@@ -1112,7 +1113,7 @@ export default function Player({ phone = false }) {
       if (!swiping) {
         const dy = Math.abs(ev.clientY - y);
         if (Math.max(Math.abs(dx), dy) < 10) return;
-        if (dx <= dy) return stop();
+        if (Math.abs(dx) <= dy) return stop();
         swiping = true;
         row.setPointerCapture(pointer);
       }
@@ -1121,8 +1122,7 @@ export default function Player({ phone = false }) {
         lastX = ev.clientX;
         lastTime = ev.timeStamp;
       }
-      dx = Math.max(0, dx);
-      row.dataset.swiping = dx > width * 0.35 ? "remove" : "";
+      row.dataset.swiping = far() ? "remove" : "";
       row.style.transform = `translateX(${dx}px)`;
     }
     function end(ev: PointerEvent) {
@@ -1141,7 +1141,7 @@ export default function Player({ phone = false }) {
       const remove = ev.type === "pointerup" && removes();
       if (remove) row.dataset.swiping = "remove";
       const slide = row.animate(
-        { transform: [`translateX(${dx}px)`, `translateX(${remove ? width : 0}px)`] },
+        { transform: [`translateX(${dx}px)`, `translateX(${remove ? width * Math.sign(dx) : 0}px)`] },
         { duration: 160, easing: "ease-out", fill: "forwards" },
       );
       slide.onfinish = () => {
@@ -1228,8 +1228,15 @@ export default function Player({ phone = false }) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 2000);
   }
-  const btn = (Icon: any, label: string, fn: () => void, on = false) => (
-    <button aria-label={label} title={label} className={on ? "on" : ""} onClick={fn}>
+  // Buttons flash the accent color when tapped, except those given an on or off state. Play and
+  // pause pass false to never flash.
+  const btn = (Icon: any, label: string, fn: () => void, on?: boolean) => (
+    <button
+      aria-label={label}
+      title={label}
+      className={on ? "on" : on === false ? "off" : ""}
+      onClick={fn}
+    >
       <Icon />
     </button>
   );
@@ -1253,8 +1260,11 @@ export default function Player({ phone = false }) {
       {btn(glyph.Previous, "Previous", () => send("prev"))}
       {btn(glyph.Back, "Back 10 seconds", () => send("seek", { pos: s.pos - 10000 }))}
       <div className="primary">
-        {btn(s.playing ? glyph.Pause : glyph.Play, s.playing ? "Pause" : "Play", () =>
-          now ? send("play") : go(6, smart[0]),
+        {btn(
+          s.playing ? glyph.Pause : glyph.Play,
+          s.playing ? "Pause" : "Play",
+          () => (now ? send("play") : go(6, smart[0])),
+          false,
         )}
       </div>
       {btn(glyph.Forward, "Forward 10 seconds", () =>
@@ -1348,7 +1358,7 @@ export default function Player({ phone = false }) {
       className={(phone ? "phone " : "") + (prefs.theme || "")}
       style={
         {
-          "--accent": artAccent && prefs.theme === "Light" ? artAccent.light : accent,
+          "--accent": themeAccent,
           "--artwork": backdrop ? `url("${backdrop}")` : "none",
         } as any
       }
@@ -1413,9 +1423,6 @@ export default function Player({ phone = false }) {
                 {btn(X, "Remove queue", () => removeQueues([shown], "Remove " + shown + "?"))}
               </div>
               <header className="queue-tools">
-                {shown === s.active
-                  ? btn(s.playing ? Pause : Play, s.playing ? "Pause" : "Play", () => send("play"))
-                  : btn(Play, "Play this queue", () => send("queue", { name: shown }))}
                 {btn(Shuffle, "Shuffle queue", () => shuffleQueue(shown))}
                 {btn(ArrowUpDown, "Sort", () => M("Sort"))}
                 <button
@@ -1440,7 +1447,6 @@ export default function Player({ phone = false }) {
                     ).replace(/^0(?=\d:)/, "")}
                   </small>
                 </button>
-                {btn(Save, "Save as playlist", saveList)}
                 {!phone && device}
                 {btn(Ellipsis, "Queue options", () => M("List options"))}
               </header>
@@ -1928,7 +1934,7 @@ export default function Player({ phone = false }) {
               </span>
             </button>
             {phone && btn(SkipBack, "Previous", () => send("prev"))}
-            {btn(s.playing ? Pause : Play, "Play or pause", () => send("play"))}
+            {btn(s.playing ? Pause : Play, "Play or pause", () => send("play"), false)}
             {btn(SkipForward, "Next", () => send("next"))}
           </div>
         )}
@@ -2017,6 +2023,7 @@ export default function Player({ phone = false }) {
       )}
       {modal === "Most played image" ? (
         <MostPlayedImage close={() => M("")} initialArtists={byArtist}
+          accent={themeAccent} light={prefs.theme === "Light"}
           report={() => makeReport(all, plays, selectedPeriod.label, artUrl, splitNames)}
           savePhone={phone ? async (png) => {
             if (!(await api("poster", {png})).saved) throw Error();

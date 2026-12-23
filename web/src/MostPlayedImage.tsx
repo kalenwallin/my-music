@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Palette, Save, X } from "lucide-react";
+import { toOklab } from "./albumAccent";
 
 type Track = Record<string, string>;
 type Counts = Record<string, number>;
@@ -66,6 +67,29 @@ const palettes = [
   "eee5ff 50249b",
   "261946 c5adff",
 ].map((pair) => pair.split(" ").map((hex) => "#" + hex));
+
+const oklab = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return toOklab(r, g, b);
+};
+// The palette with a color nearest the accent. Hue and vividness count for more than lightness,
+// as accents are all about equally light. Many palettes are the same two colors swapped, so
+// of those the one with a light or dark background is taken, to go with the theme.
+export function closestPalette(accent: string, light: boolean) {
+  const [L, a, b] = oklab(accent);
+  const distance = (palette: string[]) =>
+    Math.min(
+      ...palette.map((hex) => {
+        const [l, x, y] = oklab(hex);
+        return Math.hypot((l - L) * 0.3, x - a, y - b);
+      }),
+    );
+  const fits = ([bg, ink]: string[]) => oklab(bg)[0] > oklab(ink)[0] === light;
+  return palettes.reduce((best, palette) => {
+    const difference = distance(palette) - distance(best);
+    return difference < 0 || (difference === 0 && fits(palette) && !fits(best)) ? palette : best;
+  });
+}
 
 function cover(src: string): Promise<HTMLImageElement | null> {
   if (!src) return Promise.resolve(null);
@@ -205,11 +229,15 @@ function draw(
 export function MostPlayedImage({
   report,
   initialArtists,
+  accent,
+  light,
   close,
   savePhone,
 }: {
   report: () => Report;
   initialArtists: boolean;
+  accent: string;
+  light: boolean;
   close: () => void;
   savePhone?: (png: string) => Promise<void>;
 }) {
@@ -217,9 +245,7 @@ export function MostPlayedImage({
   const [artists, setArtists] = useState(initialArtists);
   const [count, setCount] = useState(10);
   const shown = Math.min(count, artists ? r.artists.length : r.songs.length);
-  const [palette, setPalette] = useState(
-    () => palettes[Math.floor(Math.random() * palettes.length)],
-  );
+  const [palette, setPalette] = useState(() => closestPalette(accent, light));
   const [picker, setPicker] = useState(false);
   const [covers, setCovers] = useState<(HTMLImageElement | null)[]>();
   const [message, setMessage] = useState("");

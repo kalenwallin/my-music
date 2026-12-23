@@ -73,6 +73,10 @@ nav h2 svg,
 .splash svg {
   color: var(--accent);
 }
+/* Android keeps a tapped button :active for a moment. One just switched off must not stay colored. */
+button.off:active {
+  color: inherit;
+}
 @media (hover: hover) {
   button:hover {
     background: #9992;
@@ -329,26 +333,32 @@ header.queue-tools {
   box-shadow: 0 8px 24px #0009;
   cursor: grabbing;
 }
-/* Queue rows swiped right uncover a label that turns red once letting go removes the song. */
+/* Queue rows swiped aside uncover a label that turns red once letting go removes the song. */
 .list:has(> .swipeable) {
   overflow-x: hidden;
 }
 .swipeable {
   touch-action: pan-y;
 }
-[data-swiping]::before {
+[data-swiping]::before,
+[data-swiping]::after {
   content: "Remove";
   position: absolute;
   inset: 0 100% 0 -100%;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding-right: 20px;
+  padding-inline: 20px;
   background: #555;
   color: white;
   font-weight: 600;
 }
-[data-swiping="remove"]::before {
+[data-swiping]::after {
+  inset: 0 -100% 0 100%;
+  justify-content: flex-start;
+}
+[data-swiping="remove"]::before,
+[data-swiping="remove"]::after {
   background: #c62f3b;
 }
 .dialog .queue {

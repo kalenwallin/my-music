@@ -6,8 +6,10 @@ import android.content.pm.PackageManager
 import android.media.MediaExtractor
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.PowerManager
 import android.os.Process
 import android.provider.MediaStore
+import com.kalenwallin.mymusic.ReplayGain.onMain
 import com.kyant.taglib.Picture
 import com.kyant.taglib.TagLib
 import java.io.*
@@ -15,13 +17,20 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+import org.json.JSONArray
 import org.json.JSONObject
 
 // One transaction at a time. Never accept a filesystem path from either client.
 object Replacement {
     private const val BUSY = "Another song edit is in progress. Answer its prompt on your phone first."
+    // Android refuses a request for more songs than this.
+    private const val BATCH = 2000
     private val busy = AtomicBoolean()
     private val requests = ConcurrentHashMap<String, CompletableFuture<Boolean>>()
+    // The songs each request asks about. Hundreds of them do not fit safely in an intent.
+    private val songs = ConcurrentHashMap<String, List<Uri>>()
+    fun uris(key: String) = songs[key].orEmpty()
     private var grantingActivity: Activity? = null
     @Synchronized fun answer(key: String, approved: Boolean, activity: Activity? = null) {
         if (approved && requests.containsKey(key)) grantingActivity = activity
@@ -33,26 +42,31 @@ object Replacement {
     }
     fun active(key: String) = requests.containsKey(key)
     /** Stop waiting for an answer when the service closes, so the next edit is not blocked. */
-    fun cancel() = requests.values.forEach { it.complete(false) }
+    fun cancel() { stopped = true; requests.values.forEach { it.complete(false) } }
 
-    /** Wait for the user to approve Android's edit prompt, or its delete prompt, which also deletes the file. */
-    private fun authorize(service: Music, uri: Uri, name: String, delete: Boolean = false) {
-        // Deleting always asks, even for files MyMusic may already write.
-        if (!delete && service.checkUriPermission(uri, Process.myPid(), Process.myUid(),
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED) return
-        // MediaStore also allows the app that created a file to write without a grant.
-        if (!delete && runCatching {
+    private fun writable(service: Music, uri: Uri) =
+        service.checkUriPermission(uri, Process.myPid(), Process.myUid(),
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED ||
+            // MediaStore also allows the app that created a file to write without a grant.
+            runCatching {
                 service.contentResolver.openFileDescriptor(uri, "rw")?.use { true } == true
-            }.getOrDefault(false)) return
+            }.getOrDefault(false)
+
+    /** Wait for the user to approve Android's edit prompt, or its delete prompt, which also deletes the files. */
+    private fun authorize(service: Music, uris: List<Uri>, name: String, delete: Boolean = false) {
+        // Deleting always asks, even for files MyMusic may already write.
+        if (!delete && uris.all { writable(service, it) }) return
         val key = UUID.randomUUID().toString()
         val result = CompletableFuture<Boolean>()
+        songs[key] = uris
         requests[key] = result
         val manager = service.getSystemService(NotificationManager::class.java)
         try {
-            val intent = Intent(service, FileAction::class.java).setData(uri)
+            val intent = Intent(service, FileAction::class.java)
                 .putExtra("request", key).putExtra("op", if (delete) "delete" else "write").setAction(key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val notification = Notification.Builder(service,"edits")
-                .setSmallIcon(R.drawable.np_wave).setContentTitle(if (delete) "Allow MyMusic to delete this song?" else "Allow MyMusic to edit this song?")
+                .setSmallIcon(R.drawable.np_wave).setContentTitle(if (delete) "Allow MyMusic to delete this song?" 
+                    else if (uris.size > 1) "Allow MyMusic to edit ${uris.size} songs?" else "Allow MyMusic to edit this song?")
                 .setContentText(name).setAutoCancel(true)
                 .setContentIntent(PendingIntent.getActivity(service,0,intent,PendingIntent.FLAG_IMMUTABLE))
                 .build()
@@ -72,6 +86,7 @@ object Replacement {
             }
         } finally {
             requests.remove(key)
+            songs.remove(key)
             manager.cancel(35)
         }
     }
@@ -158,6 +173,7 @@ object Replacement {
             check(original.contentEquals(cover(edited))) { failed }
             return
         }
+        tags["DATE"]?.let { tags["DATE"] = dates(it) }
         if (gain != null && tags.keys.any { it.startsWith("REPLAYGAIN_") }) {
             // The cut changed the loudness, so refresh the track values. Album values stay.
             tags["REPLAYGAIN_TRACK_GAIN"] = arrayOf(gain.first)
@@ -210,9 +226,10 @@ object Replacement {
                 check(local || edited.hash() == headers["x-edited"]) { "Upload verification failed." }
                 val gain=replayGain(headers["x-replaygain"])
                 preserveMetadata(source,edited,gain)
+                keepYear(edited)
                 val digest = edited.hash()
                 checkAudio(edited,"Invalid audio export.")
-                authorize(service,uri,source.name)
+                authorize(service,listOf(uri),source.name)
                 commit(service,uri,source,edited,digest,expected,changed)
                 ReplayGain.replaced(service,id,gain)
                 MediaScannerConnection.scanFile(service,arrayOf(source.path),null) { _, _ ->
@@ -229,20 +246,35 @@ object Replacement {
     fun writeTags(service: Music, id: String): Boolean {
         check(busy.compareAndSet(false,true)) { BUSY }
         try {
+            val snapshot = service.onMain { service.db.optJSONObject("tags")?.optJSONObject(id)?.toString() } ?: return false
+            val source = writeFile(service,id,snapshot) { uri, name -> authorize(service,listOf(uri),name) }
+            if (source == null) { forget(service,mapOf(id to snapshot)); return false }
+            MediaScannerConnection.scanFile(service,arrayOf(source.path),null) { _, _ ->
+                service.scan(forceRefresh=true)
+                if (holds(service,id,snapshot)) forget(service,mapOf(id to snapshot))
+            }
+            return true
+        } finally { releaseGrant(); busy.set(false) }
+    }
+
+    // Only fields that differ from what Android read, so full dates and "3/12" track numbers survive.
+    private fun changes(service: Music, id: String, edit: JSONObject): Map<String, String> {
+        val row = service.info[id]
+        return tagKeys.keys.filter { field ->
+            edit.has(field) && edit.optString(field) != "<unknown>" && edit.optString(field) != row?.optString(field).orEmpty()
+        }.associateWith { edit.optString(it).trim() }
+    }
+
+    /** Write one saved tag edit into its file and return the file, or null if it already holds the edit. */
+    private fun writeFile(service: Music, id: String, snapshot: String, allow: (Uri, String) -> Unit): File? {
             val source = service.files[id] ?: error("Song unavailable. Rescan your library.")
-            val snapshot = FutureTask { service.db.optJSONObject("tags")?.optJSONObject(id)?.toString() }
-                .also { service.main.post(it) }.get() ?: return false
             val edit = JSONObject(snapshot)
-            val row = service.info[id]
-            // Only fields that differ from what Android read, so full dates and "3/12" track numbers survive.
-            val changes = tagKeys.filter { (field,_) ->
-                edit.has(field) && edit.optString(field) != "<unknown>" && edit.optString(field) != row?.optString(field).orEmpty()
-            }.map { (field,key) -> key to edit.optString(field).trim() }
+            val changes = changes(service,id,edit)
             val mark = edit.optString("artwork")
             val art = if (mark.isEmpty() || mark == "none") null
                 else runCatching { service.artworkFile(id).readBytes() }.getOrNull()?.takeIf { imageType(it) != null }
                     ?: error("Edited album art is missing.")
-            if (changes.isEmpty() && mark.isEmpty()) { forget(service,id,snapshot); return false }
+            if (changes.isEmpty() && mark.isEmpty()) return null
             val uri = songUri(service,id)
             val changed = "Song changed while saving. Try again."
             val edited = File.createTempFile("tags-",".${source.extension}",service.cacheDir)
@@ -251,7 +283,10 @@ object Replacement {
                 val expected = edited.hash()
                 val unsupported = "This file type can't store these tags."
                 val tags = TagLib.getMetadata(edited.descriptor(),false)?.propertyMap ?: error(unsupported)
-                for ((key,value) in changes) if (value.isEmpty()) tags.remove(key) else tags[key] = arrayOf(value)
+                tags["DATE"]?.let { tags["DATE"] = dates(it) }
+                for ((field,value) in changes) if (field == "year" && value.isNotEmpty() && tags["DATE"]?.any { it.startsWith(value) } == true) {
+                    // Android missed the year of a full date that is already in the file. keepYear adds it.
+                } else if (value.isEmpty()) tags.remove(tagKeys.getValue(field)) else tags[tagKeys.getValue(field)] = arrayOf(value)
                 check(TagLib.savePropertyMap(edited.descriptor(android.os.ParcelFileDescriptor.MODE_READ_WRITE),tags)) { unsupported }
                 if (mark.isNotEmpty()) {
                     val pictures = if (art == null) emptyArray() else arrayOf(Picture(art,"","Front Cover",imageType(art)!!))
@@ -259,9 +294,10 @@ object Replacement {
                         "This file type can't store album art."
                     }
                 }
+                keepYear(edited)
                 check(TagLib.getAudioProperties(edited.descriptor()) != null) { unsupported }
                 checkAudio(edited,unsupported)
-                authorize(service,uri,source.name)
+                allow(uri,source.name)
                 // Stop the phone's player only for the write itself, never while Android is asking.
                 val paused = FutureTask {
                     val playing = service.id == id && service.playing && !service.mac
@@ -271,13 +307,119 @@ object Replacement {
                 try {
                     commit(service,uri,source,edited,edited.hash(),expected,changed)
                 } finally { if (paused) service.main.post { service.load() } }
-                MediaScannerConnection.scanFile(service,arrayOf(source.path),null) { _, _ ->
-                    service.scan(forceRefresh=true)
-                    forget(service,id,snapshot)
-                }
-                return true
+                return source
             } finally { edited.delete() }
-        } finally { releaseGrant(); busy.set(false) }
+    }
+
+    // Progress of writeAll, which the clients show in Settings.
+    @Volatile private var phase = "done"
+    @Volatile private var left = 0
+    @Volatile private var stopped = false
+    @Volatile private var problem = ""
+    private val failed = ConcurrentHashMap<String, String>()
+    // An edit may have been written or discarded on its own since. Call on the main thread.
+    private fun current(service: Music) = service.db.optJSONObject("tags").let { tags ->
+        failed.filterKeys { tags?.has(it) == true && it in service.files }
+    }
+    fun status(service: Music): JSONObject = JSONObject().put("phase",phase).put("left",left)
+        .put("failed",current(service).size).put("error",problem)
+    fun failures(service: Music) = JSONArray().apply {
+        for ((id, reason) in current(service)) put(JSONObject().put("id",id).put("reason",reason))
+    }
+    /** Finish the song being written, then stop. The other edits stay in MyMusic. */
+    fun stopWriting() { if (phase != "done") cancel() }
+
+    /** Write every saved tag edit into its song file in the background, after one approval for all of them. */
+    fun writeAll(service: Music) {
+        check(busy.compareAndSet(false,true)) { BUSY }
+        stopped = false
+        problem = ""
+        failed.clear()
+        left = 0
+        phase = "asking"
+        val wake = service.getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"MyMusic:Tags").apply { setReferenceCounted(false) }
+        thread(name = "MyMusic tags") {
+            try {
+                val edits = service.onMain {
+                    val tags = service.db.optJSONObject("tags") ?: JSONObject()
+                    tags.keys().asSequence().filter { it in service.files }.associateWith { tags.getJSONObject(it).toString() }
+                }
+                val (waiting, written) = edits.entries.partition { (id, snapshot) ->
+                    val edit = JSONObject(snapshot)
+                    edit.optString("artwork").isNotEmpty() || changes(service,id,edit).isNotEmpty()
+                }
+                if (written.isNotEmpty()) forget(service,written.associate { it.key to it.value })
+                left = waiting.size
+                for (batch in waiting.chunked(BATCH)) {
+                    if (stopped) break
+                    phase = "asking"
+                    val uris = HashMap<String, Uri>()
+                    for ((id, _) in batch) runCatching { uris[id] = songUri(service,id) }
+                        .onFailure { failed[id] = "Song unavailable. Rescan your library."; left-- }
+                    if (uris.isEmpty()) continue
+                    authorize(service,uris.values.toList(),"${uris.size} songs with edited tags")
+                    phase = "writing"
+                    // Reading the library again takes a while, so do it once for a group of songs.
+                    for (group in batch.filter { it.key in uris }.chunked(50)) {
+                        val done = HashMap<String, String>()
+                        val paths = ArrayList<String>()
+                        for ((id, snapshot) in group) {
+                            if (stopped) break
+                            wake.acquire(15 * 60_000L)
+                            runCatching {
+                                // Skip an edit that was changed or discarded meanwhile.
+                                if (service.onMain { service.db.optJSONObject("tags")?.optJSONObject(id)?.toString() } != snapshot) return@runCatching
+                                writeFile(service,id,snapshot) { uri, _ ->
+                                    check(writable(service,uri)) { "Android did not allow MyMusic to edit this file." }
+                                }?.let { paths.add(it.path) }
+                                done[id] = snapshot
+                            }.onFailure {
+                                android.util.Log.w("MyMusic","Tag write failed",it)
+                                failed[id] = if (it is IllegalStateException) it.message.orEmpty() else "Could not write the song file."
+                            }
+                            left--
+                        }
+                        settle(service,done,paths)
+                        if (stopped) break
+                    }
+                    releaseGrant()
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("MyMusic","Tag writes stopped",e)
+                if (!stopped) problem = if (e is IllegalStateException) e.message.orEmpty() else "Could not write the song files."
+            } finally {
+                if (wake.isHeld) wake.release()
+                releaseGrant()
+                phase = "done"
+                busy.set(false)
+            }
+        }
+    }
+
+    /** Whether Android now reads an edit from its file. If not, the edit has to stay in MyMusic to be shown. */
+    private fun holds(service: Music, id: String, snapshot: String): Boolean {
+        val edit = JSONObject(snapshot)
+        val row = service.info[id]
+        fun wanted(field: String) = edit.optString(field).trim().takeUnless { it == "<unknown>" }.orEmpty()
+        fun read(field: String) = row?.optString(field).orEmpty().trim()
+        return listOf("title","artist","album","album_artist","composer","genre").all { wanted(it).isEmpty() || wanted(it) == read(it) } &&
+            // Android may shorten a date to its year, but it must not lose it.
+            (wanted("year").isEmpty() || read("year").isNotEmpty())
+    }
+
+    /** Rescan written files, then drop the edits that Android now reads from them. */
+    private fun settle(service: Music, done: Map<String, String>, paths: List<String>) {
+        if (done.isEmpty()) return
+        if (paths.isNotEmpty()) {
+            val scanned = CountDownLatch(paths.size)
+            MediaScannerConnection.scanFile(service,paths.toTypedArray(),null) { _, _ -> scanned.countDown() }
+            scanned.await(2,TimeUnit.MINUTES)
+            service.scan(forceRefresh=true)
+        }
+        val (read, kept) = done.entries.partition { (id, snapshot) -> holds(service,id,snapshot) }
+        for ((id, _) in kept) failed[id] = "The file was saved, but Android does not read all of its tags, so MyMusic keeps the edit."
+        forget(service,read.associate { it.key to it.value })
     }
 
     /** Permanently delete a song file once the user approves Android's prompt, then forget the song. */
@@ -285,19 +427,22 @@ object Replacement {
         check(busy.compareAndSet(false,true)) { BUSY }
         try {
             val source = service.files[id] ?: error("Song unavailable. Rescan your library.")
-            authorize(service,songUri(service,id),source.name,delete=true)
+            authorize(service,listOf(songUri(service,id)),source.name,delete=true)
             check(!source.exists()) { "Android could not delete this song." }
             FutureTask { service.forgetSong(id) }.also { service.main.post(it) }.get()
             service.scan()
         } finally { releaseGrant(); busy.set(false) }
     }
 
-    /** Drop a tag edit the file now holds, unless the user saved a newer one meanwhile. */
-    private fun forget(service: Music, id: String, snapshot: String) = service.main.post {
+    /** Drop tag edits the files now hold, unless the user saved a newer one meanwhile. */
+    private fun forget(service: Music, edits: Map<String, String>) = service.main.post {
         val tags = service.db.getJSONObject("tags")
-        if (tags.optJSONObject(id)?.toString() == snapshot) {
-            tags.remove(id)
-            service.artworkFile(id).delete()
+        val held = edits.filter { (id, snapshot) -> tags.optJSONObject(id)?.toString() == snapshot }.keys
+        if (held.isNotEmpty()) {
+            for (id in held) {
+                tags.remove(id)
+                service.artworkFile(id).delete()
+            }
             service.indexCovers()
             service.version++
             service.save()

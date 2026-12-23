@@ -543,7 +543,7 @@ class Music:Service(){
        version++;save();card.update()
      }
    }
-   return JSONObject().put("libraryRevision",snapshot.revision).put("id",id).put("index",index).put("active",name).put("playing",playing).put("pos",pos).put("mac",mac).put("serial",serial).put("version",version).put("error",error).put("gains",gainFill.status()).put("volume",audio.getStreamVolume(3)).put("max",audio.getStreamMaxVolume(3)).toString()
+   return JSONObject().put("libraryRevision",snapshot.revision).put("id",id).put("index",index).put("active",name).put("playing",playing).put("pos",pos).put("mac",mac).put("serial",serial).put("version",version).put("error",error).put("gains",gainFill.status()).put("writes",Replacement.status(this)).put("volume",audio.getStreamVolume(3)).put("max",audio.getStreamMaxVolume(3)).toString()
  }
  fun isFavorite():Boolean{
    val list=db.getJSONObject("lists").optJSONArray("Favorites")?:return false
@@ -787,6 +787,15 @@ class Music:Service(){
          }
          return newFixedLengthResponse(Response.Status.OK,"application/json",json.toString())
        }
+       // Write every tag edit still kept in MyMusic, or stop doing so. Progress is in the state.
+       if(path=="write-all"||path=="write-stop"){
+         if(s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)
+         s.parseBody(HashMap())
+         val result=runCatching { if(path=="write-all")Replacement.writeAll(this@Music) else Replacement.stopWriting() }
+         val json=JSONObject().put("started",result.isSuccess)
+         result.exceptionOrNull()?.let{json.put("error",if(it is IllegalStateException)it.message else "Could not write the song files.")}
+         return newFixedLengthResponse(Response.Status.OK,"application/json",json.toString())
+       }
        if(path.startsWith("write/")){
          if(s.method!=Method.POST)return fail(Response.Status.FORBIDDEN)
          s.parseBody(HashMap())
@@ -839,6 +848,10 @@ class Music:Service(){
          }
          "gainFailures"->{
            val task=FutureTask<String>{gainFill.failures().toString()}
+           main.post(task);task.get()
+         }
+         "writeFailures"->{
+           val task=FutureTask<String>{Replacement.failures(this@Music).toString()}
            main.post(task);task.get()
          }
          "tracks"->snapshot.tracks

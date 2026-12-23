@@ -44,8 +44,9 @@ class FileAction:Activity(){
             return
         }
         runCatching{
-            val grant=if(intent.getStringExtra("op")=="delete")MediaStore.createDeleteRequest(contentResolver,listOf(uri))
-                else MediaStore.createWriteRequest(contentResolver,listOf(uri))
+            val uris=request?.let(Replacement::uris)?:listOf(uri)
+            val grant=if(intent.getStringExtra("op")=="delete")MediaStore.createDeleteRequest(contentResolver,uris)
+                else MediaStore.createWriteRequest(contentResolver,uris)
             startIntentSenderForResult(grant.intentSender,8,null,0,0,0)
         }.onFailure{request?.let { Replacement.answer(it,false) };done("Cannot request permission for this song")}
     }
@@ -57,8 +58,11 @@ class FileAction:Activity(){
         request?.let {
             if(current!==this){finish();return}
             val approved = requestCode==8 && resultCode==RESULT_OK && Replacement.active(it)
-            Replacement.answer(it,approved,this)
-            if (!approved) finish()
+            // Writing many songs takes minutes, and this invisible activity would block the app
+            // meanwhile. Android's grant lasts without it.
+            val stay = approved && Replacement.uris(it).size==1
+            Replacement.answer(it,approved,if(stay)this else null)
+            if (!stay) finish()
             return
         }
         if(requestCode!=8||resultCode!=RESULT_OK){finish();return}

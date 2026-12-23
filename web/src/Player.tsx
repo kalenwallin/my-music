@@ -8,7 +8,8 @@ import { nameSplitter } from "./separators";
 import { albumAccent, type AlbumAccent } from "./albumAccent";
 import { exclude, folderOf, isExcluded } from "./folders";
 import { ExcludedFolders } from "./ExcludedFolders";
-import { GainFailures } from "./GainFailures";
+import { SeparatorExceptions } from "./SeparatorExceptions";
+import { SongFailures } from "./SongFailures";
 import { controls as glyph } from "./PlayerIcons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -116,6 +117,18 @@ function fillStatus(g?: { phase: string; left: number; failed: number }) {
   if (g?.failed)
     return `On · Could not measure ${g.failed.toLocaleString()} ${g.failed === 1 ? "song" : "songs"}`;
   return g ? "On · All songs done" : "On";
+}
+// Progress of Write tag edits to files, which runs on the phone. Pending edits are only in MyMusic.
+function writeStatus(
+  pending: number,
+  w?: { phase: string; left: number; failed: number; error: string },
+) {
+  const songs = (n: number) => n.toLocaleString() + (n === 1 ? " song" : " songs");
+  if (w?.phase === "asking") return "Approve the edit on your phone";
+  if (w?.phase === "writing") return `Writing · ${songs(w.left)} left. Tap to stop`;
+  if (w?.error && pending) return w.error;
+  if (w?.failed) return `Could not write ${songs(w.failed)}`;
+  return pending ? `${songs(pending)} waiting` : "All edits are in the song files";
 }
 function random(a: string[]) {
   a = a.slice();
@@ -522,6 +535,18 @@ export default function Player({ phone = false }) {
       notice("Lost the phone connection. Tags are kept in MyMusic. Answer any prompt on your phone.");
     }
   }
+  // Write every edit that is only in MyMusic, after one approval on the phone, or stop doing so.
+  async function writeAll(stop = false) {
+    try {
+      const r = await api(stop ? "write-stop" : "write-all", {});
+      if (r.error) notice(r.error);
+      // A phone app from before this setting does not know the request.
+      else if (r.started === undefined) notice("Update MyMusic on the phone to write all edits.");
+      else await send();
+    } catch {
+      notice("Phone unavailable");
+    }
+  }
   // Android asks on the phone before deleting, so only the Mac needs its own question first.
   async function deleteSong(song: Track) {
     if (
@@ -766,10 +791,16 @@ export default function Player({ phone = false }) {
   const repeat: string =
     tappedRepeat || (prefs.repeat in repeatNames ? prefs.repeat : "Off");
   const splitNames = useMemo(() => {
-    const split=nameSplitter(prefs.split || ";")
+    const split=nameSplitter(prefs.split || ";", prefs.splitKeep)
     return (name?:string)=>split(name?.trim()||"<unknown>")
-  }, [prefs.split]);
+  }, [prefs.split, prefs.splitKeep]);
   const excluded: string[] = prefs.excluded || [];
+  const kept: string[] = prefs.splitKeep || [];
+  // Tag edits MyMusic still keeps because their song files do not hold them yet.
+  const unwritten = useMemo(
+    () => tracks.filter((t) => db?.tags[t.id]).length,
+    [tracks, db],
+  );
   // The phone's scan already leaves out excluded folders. Filtering here too hides a folder as
   // soon as it is excluded, before the rescan arrives.
   const all = useMemo(
@@ -1728,6 +1759,22 @@ export default function Player({ phone = false }) {
                   prefs.split || ";",
                 )}
                 {line(
+                  Tag,
+                  "Separator exceptions",
+                  () => M("Separator exceptions"),
+                  kept.join(" · ") || "None",
+                )}
+                {line(
+                  Pencil,
+                  "Write tag edits to files",
+                  () => {
+                    if (s.writes?.phase === "writing") writeAll(true);
+                    else if (s.writes?.failed) M("Could not write");
+                    else if (unwritten) writeAll();
+                  },
+                  writeStatus(unwritten, s.writes),
+                )}
+                {line(
                   Upload,
                   "Import playlist or restore backup",
                   () => importInput.current?.click(),
@@ -2449,12 +2496,39 @@ export default function Player({ phone = false }) {
               />
             )}
             {modal === "Could not measure" && (
-              <GainFailures
+              <SongFailures
                 load={() => api("gainFailures")}
                 track={(id) => map.get(id)}
-                turnOff={() => {
+                empty="All songs are measured."
+                action="Turn off"
+                run={() => {
                   cfg("fillGains", false);
                   M("");
+                }}
+              />
+            )}
+            {modal === "Could not write" && (
+              <SongFailures
+                load={() => api("writeFailures")}
+                track={(id) => map.get(id)}
+                empty="All edits are in the song files."
+                action="Try again"
+                run={() => {
+                  writeAll();
+                  M("");
+                }}
+              />
+            )}
+            {modal === "Separator exceptions" && (
+              <SeparatorExceptions
+                names={kept}
+                change={(next) => cfg("splitKeep", next)}
+                add={async () => {
+                  const name = (
+                    await prompt("Name to keep whole (for example Tyler, The Creator)")
+                  )?.trim();
+                  if (name && !kept.some((v) => v.toLowerCase() === name.toLowerCase()))
+                    cfg("splitKeep", [...kept, name].sort(sort));
                 }}
               />
             )}

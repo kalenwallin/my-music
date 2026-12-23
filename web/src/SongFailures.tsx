@@ -3,16 +3,21 @@ import { useEffect, useState } from "react";
 type Track = Record<string, string>;
 type Failure = { id: string; reason: string };
 
-// Settings → Library → Calculate missing ReplayGain, when some songs could not be measured: each
-// song and why. The phone keeps the reasons, so they are read when the dialog opens.
-export function GainFailures({
+// Songs that Calculate missing ReplayGain could not measure, or whose tags could not be written, in
+// Settings → Library: each song and why. The phone keeps the reasons, so they are read when the
+// dialog opens.
+export function SongFailures({
   load,
   track,
-  turnOff,
+  empty,
+  action,
+  run,
 }: {
   load: () => Promise<Failure[]>;
   track: (id: string) => Track | undefined;
-  turnOff: () => void;
+  empty: string;
+  action: string;
+  run: () => void;
 }) {
   const [failures, setFailures] = useState<Failure[]>();
   const [error, setError] = useState("");
@@ -47,10 +52,10 @@ export function GainFailures({
           })}
         </ul>
       ) : (
-        <p className="note">{error || (failures ? "All songs are measured." : "Loading…")}</p>
+        <p className="note">{error || (failures ? empty : "Loading…")}</p>
       )}
-      <button className="text-action" onClick={turnOff}>
-        Turn off
+      <button className="text-action" onClick={run}>
+        {action}
       </button>
     </>
   );

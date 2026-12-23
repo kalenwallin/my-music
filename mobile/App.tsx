@@ -117,16 +117,19 @@ function Library() {
     });
     return () => sub.remove();
   }, []);
-  // The keyboard covers the navigation bar and the page ends at its top, so while it's open the
-  // page needs no space for the bar.
-  const [typing, setTyping] = useState(false);
+  // The page ends at the top of the keyboard while it's open. Left to itself, the WebView keeps the
+  // page full height and slides it up, which pushes the top of the page off the screen. The keyboard
+  // covers the navigation bar, which its reported height leaves out, so the page needs no space for
+  // the bar.
+  const [keyboard, setKeyboard] = useState<number>();
   useEffect(() => {
     const subs = [
-      Keyboard.addListener("keyboardDidShow", () => setTyping(true)),
-      Keyboard.addListener("keyboardDidHide", () => setTyping(false)),
+      Keyboard.addListener("keyboardDidShow", (e) => setKeyboard(e.endCoordinates.height)),
+      Keyboard.addListener("keyboardDidHide", () => setKeyboard(undefined)),
     ];
     return () => subs.forEach((sub) => sub.remove());
   }, []);
+  const typing = keyboard !== undefined;
   const bars = `document.documentElement.style.cssText += ";--top:${top}px;--bottom:${typing ? 0 : bottom}px";true;`;
   useEffect(() => {
     ref.current?.injectJavaScript(bars);
@@ -142,6 +145,7 @@ function Library() {
           source={source}
           injectedJavaScript={drawn + bars}
           style={{ backgroundColor: "#0d0b0e" }}
+          containerStyle={{ marginBottom: typing ? keyboard + bottom : 0 }}
           onShouldStartLoadWithRequest={(r) => r.url.startsWith(uri)}
           onError={() => setTimeout(() => ref.current?.reload(), 1000)}
           // In case the page never says it has drawn, the splash still goes.

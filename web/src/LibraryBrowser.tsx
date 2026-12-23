@@ -604,7 +604,7 @@ export function LibraryBrowser({
             </div>
           )}
           <header className="album-bar">
-            {settings.quick ? box : <b>{title}</b>}
+            {settings.quick && !phone ? box : <b>{title}</b>}
             {!phone && device}
             <button aria-label={"Sort " + title.toLowerCase()} onClick={() => show(listSort)}>
               <ListFilter />
@@ -621,6 +621,7 @@ export function LibraryBrowser({
             options={options}
             position={position}
           />
+          {phone && settings.quick && <footer className="album-bar">{box}</footer>}
         </>
       ) : (
         <>

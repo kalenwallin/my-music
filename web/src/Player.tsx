@@ -1792,7 +1792,7 @@ export default function Player({ phone = false }) {
             )}
           </footer>
         )}
-        {tab !== 1 && !kind && now && (
+        {tab !== 1 && now && (
           <div className="mini">
             <button className="row" onClick={() => go(1)}>
               <Art id={s.id} t={now} />

@@ -8,6 +8,8 @@ import {
   sortSongs,
   summarize,
   subtitle,
+  subtitles,
+  toggleInfo,
 } from "../src/albumLibrary";
 import { nameSplitter } from "../src/separators";
 const split = nameSplitter(";");
@@ -79,4 +81,16 @@ test("missing tags join Android's unknown category", () => {
   );
   expect(groups.size).toBe(1);
   expect(groups.get("<unknown>")?.length).toBe(2);
+});
+test("extra info stacks the chosen fields in list order", () => {
+  const fields = ["count", "year", "artist"];
+  expect(toggleInfo(fields, "artist", "count")).toBe("count,artist");
+  expect(toggleInfo(fields, "count,artist", "count")).toBe("artist");
+  expect(toggleInfo(fields, "artist", "artist")).toBe("none");
+  expect(toggleInfo(fields, "auto", "year")).toBe("year");
+  const mix = summarize("Mix", [tracks[0], tracks[2]], split);
+  expect(subtitles(mix, "count,artist", "name")).toEqual(["2 songs", "Various artists"]);
+  // Missing values leave no blank line.
+  expect(subtitles(mix, "count,year", "name")).toEqual(["2 songs"]);
+  expect(subtitles(mix, "none", "name")).toEqual([]);
 });

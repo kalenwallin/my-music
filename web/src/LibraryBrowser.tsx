@@ -15,6 +15,7 @@ import {
   Circle,
   CircleDot,
   Ellipsis,
+  EyeOff,
   ListFilter,
   Search,
   Settings,
@@ -28,6 +29,8 @@ import {
   Pencil,
   AudioLines,
   Share2,
+  Square,
+  SquareCheck,
   SquareDashed,
   Smartphone,
   Plus,
@@ -53,8 +56,9 @@ import {
   sizes,
   songFields,
   sortSongs,
-  subtitle,
+  subtitles,
   summarize,
+  toggleInfo,
   type Song,
 } from "./albumLibrary";
 
@@ -185,13 +189,16 @@ function Catalog({
     settings.mode === 0 &&
     (settings.info === "none" ||
       (settings.info === "auto" && settings.albumOrder.replace("-", "") === "name"));
-  const height = grid
-    ? Math.floor((bounds.width - 10) / columns) + 49
-    : settings.mode === 1
-      ? 64
-      : compact
-        ? 43
-        : 58;
+  // Every row leaves room for all the chosen info, a 17px line each past the first.
+  const height =
+    (grid
+      ? Math.floor((bounds.width - 10) / columns) + 49
+      : settings.mode === 1
+        ? 64
+        : compact
+          ? 43
+          : 58) +
+    (settings.info.split(",").length - 1) * 17;
   const start = bounds.width ? Math.max(0, Math.floor(top / height) - 4) * columns : 0;
   const end = bounds.width ? (Math.ceil((top + bounds.height) / height) + 4) * columns : 0;
   const total = Math.ceil(albums.length / columns) * height;
@@ -220,7 +227,7 @@ function Catalog({
         >
           {albums.slice(start, end).map((a) => {
             const first = a.songs[0],
-              info = subtitle(a, settings.info, settings.albumOrder);
+              info = subtitles(a, settings.info, settings.albumOrder);
             return (
               <button
                 key={a.name}
@@ -231,7 +238,9 @@ function Catalog({
                 {settings.mode !== 0 && <Art id={first.id} t={first} />}
                 <span>
                   {a.name}
-                  {info && <small>{info}</small>}
+                  {info.map((line, i) => (
+                    <small key={i}>{line}</small>
+                  ))}
                 </span>
               </button>
             );
@@ -364,8 +373,13 @@ export function LibraryBrowser({
     [groups, settings.albumOrder, split, album],
   );
   const found = useMemo(
-    () => albums.filter((a) => a.name.toLowerCase().includes(query.trim().toLowerCase())),
-    [albums, query],
+    () =>
+      albums.filter(
+        (a) =>
+          a.songs.length >= settings.minimum &&
+          a.name.toLowerCase().includes(query.trim().toLowerCase()),
+      ),
+    [albums, query, settings.minimum],
   );
   const songs = useMemo(
     () => sortSongs(groups.get(page || target) || [], settings.songOrder, db),
@@ -568,6 +582,7 @@ export function LibraryBrowser({
         : "songOrder";
   const grouping = categories[key].toLowerCase();
   const fields = album ? albumFields : basicFields;
+  const { name: _, ...infoFields } = { ...fields, year: "Year" };
   const tools = (
     <>
       {" "}
@@ -777,6 +792,21 @@ export function LibraryBrowser({
                 {action(Settings, "Show extra info in the list of " + storage, () =>
                   show("Show extra info"),
                 )}
+                {album &&
+                  action(
+                    EyeOff,
+                    "Hide albums with few songs",
+                    async () => {
+                      const value = await prompt(
+                        "Hide albums with fewer songs than (0 shows all)",
+                        String(settings.minimum),
+                      );
+                      if (value !== undefined && +value >= 0) change({ minimum: Math.ceil(+value) });
+                    },
+                    settings.minimum
+                      ? "Fewer than " + settings.minimum + (settings.minimum === 1 ? " song" : " songs")
+                      : "Off",
+                  )}
                 {(["split", "quick"] as const).map((k) => (
                   <div key={k}>
                     {artist && k === "quick" && (
@@ -820,20 +850,36 @@ export function LibraryBrowser({
                   close();
                 }),
               )}
-            {dialog === "Show extra info" &&
-              Object.entries({
-                auto: "Decide automatically by sorting type",
-                none: "None",
-                ...fields,
-                year: "Year",
-              })
-                .filter(([k]) => k !== "name")
-                .map(([k, v]) =>
+            {dialog === "Show extra info" && (
+              <>
+                {Object.entries({
+                  auto: "Decide automatically by sorting type",
+                  none: "None",
+                }).map(([k, v]) =>
                   radio(v, settings.info === k, () => {
                     change({ info: k });
                     close();
                   }),
                 )}
+                {Object.entries(infoFields).map(([k, v]) => {
+                  const on = settings.info.split(",").includes(k);
+                  return (
+                    <button
+                      key={k}
+                      className="row"
+                      role="checkbox"
+                      aria-checked={on}
+                      onClick={() =>
+                        change({ info: toggleInfo(Object.keys(infoFields), settings.info, k) })
+                      }
+                    >
+                      {on ? <SquareCheck /> : <Square />}
+                      <span>{v}</span>
+                    </button>
+                  );
+                })}
+              </>
+            )}
             {dialog.startsWith("Sort ") &&
               Object.entries(
                 sorting === "cardOrder"

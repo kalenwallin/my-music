@@ -41,6 +41,8 @@ export const defaults = {
   albumOrder: "name",
   cardOrder: "name",
   songOrder: "track",
+  // Albums with fewer songs than this stay out of the list.
+  minimum: 0,
 };
 export const albumName = (s: Song) => s.album?.trim() || "Unknown";
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -140,6 +142,22 @@ export function subtitle(
   if (k === "count") return songs.length + (songs.length === 1 ? " song" : " songs");
   if (k === "date_modified") return v[k] ? new Date(+v[k] * 1000).toLocaleDateString() : "";
   return String(v[k === "name" ? "artist" : k] || "");
+}
+// The info setting is "auto", "none" or the chosen fields joined by commas, each shown on its own line.
+export function subtitles(a: ReturnType<typeof summarize>, info: string, order: string) {
+  return info
+    .split(",")
+    .map((k) => subtitle(a, k, order))
+    .filter(Boolean);
+}
+// Fields keep the order they are listed in, however they were picked. "auto" and "none" aren't
+// fields, so picking one replaces them, and clearing the last one leaves "none".
+export function toggleInfo(fields: string[], info: string, field: string) {
+  const chosen = info.split(",");
+  return (
+    fields.filter((k) => (k === field ? !chosen.includes(k) : chosen.includes(k))).join(",") ||
+    "none"
+  );
 }
 export function selection(songs: Song[], chosen: string[], action: string) {
   const ids = songs.map((t) => t.id),

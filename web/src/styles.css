@@ -1107,6 +1107,7 @@ output {
   footer {
     order: -1;
     height: 62px;
+    border-top: none;
     border-bottom: 1px solid var(--line);
     padding-left: 24px;
   }

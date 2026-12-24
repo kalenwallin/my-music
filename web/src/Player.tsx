@@ -2254,6 +2254,36 @@ export default function Player({ phone = false }) {
             )}
             {modal === "Song" && t && (
               <>
+                {line(Info, "Song info", () => M("Song info"))}
+                {line(Tag, "Edit tags", () => {
+                  setCover(undefined);
+                  setPicker(false);
+                  M("Edit tags");
+                })}
+                {line(AudioLines, "Audio cutter", async () => {
+                  const state = await send("pause");
+                  if (!state || state.playing) {
+                    notice(
+                      "Could not pause playback. Check the phone connection and MyMusic update.",
+                    );
+                    return;
+                  }
+                  audio.current?.pause();
+                  M("");
+                  if (phone)
+                    (window as any).ReactNativeWebView.postMessage(
+                      "cut:" + selected + ":" + accent,
+                    );
+                  else
+                    setCutter(
+                      "/cutter.html?" +
+                        new URLSearchParams({
+                          id: selected,
+                          name: t.path.split("/").pop() || t.title,
+                          accent,
+                        }),
+                    );
+                })}
                 {phone &&
                   line(
                     s.mac ? Monitor : Smartphone,
@@ -2309,35 +2339,6 @@ export default function Player({ phone = false }) {
                     {line(X, "Remove from this list", () => change(0))}
                   </>
                 )}
-                {line(Tag, "Edit tags", () => {
-                  setCover(undefined);
-                  setPicker(false);
-                  M("Edit tags");
-                })}
-                {line(AudioLines, "Audio cutter", async () => {
-                  const state = await send("pause");
-                  if (!state || state.playing) {
-                    notice(
-                      "Could not pause playback. Check the phone connection and MyMusic update.",
-                    );
-                    return;
-                  }
-                  audio.current?.pause();
-                  M("");
-                  if (phone)
-                    (window as any).ReactNativeWebView.postMessage(
-                      "cut:" + selected + ":" + accent,
-                    );
-                  else
-                    setCutter(
-                      "/cutter.html?" +
-                        new URLSearchParams({
-                          id: selected,
-                          name: t.path.split("/").pop() || t.title,
-                          accent,
-                        }),
-                    );
-                })}
                 {phone && (
                   <>
                     {line(Radio, "Share audio file", () => {
@@ -2362,7 +2363,6 @@ export default function Player({ phone = false }) {
                     })}
                   </>
                 )}
-                {line(Info, "Song info", () => M("Song info"))}
                 {line(Disc3, "Go to album", () => go(2, t.album || "Unknown"))}
                 {line(Folder, "Go to folder", () => go(5, t.folder))}
                 {line(FolderX, "Exclude folder from library", async () => {

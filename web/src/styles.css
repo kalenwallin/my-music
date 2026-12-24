@@ -662,65 +662,64 @@ em {
   margin: 0;
   padding: 10px 12px;
 }
-/* Song info, laid out like Musicolet's: bold labels over values in sections, with
-   Edit tags and Done pinned to the bottom. */
-.dialog.info-dialog {
-  padding-bottom: 0;
-}
-.dialog header.info-title {
-  border-bottom: none;
-  padding: 18px 22px 12px;
-  gap: 18px;
-}
-.info-title b {
-  font-size: 21px;
-  font-weight: 400;
-}
-.info-title svg {
-  width: 26px;
-  height: 26px;
-}
-.song-info {
+/* Song info: the tag editor's small muted labels over values, in sections with headings. */
+.song-info dl {
   margin: 0;
-  padding: 4px 22px 4px;
 }
-.song-info div {
-  margin-bottom: 15px;
+.song-info dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 7px 12px 7px 22px;
 }
 .song-info dt {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 15px;
-  font-weight: 500;
+  color: var(--muted);
+  font-size: 13px;
 }
 .song-info dd {
+  grid-column: 1;
   margin: 3px 0 0;
-  color: var(--muted);
-  font-size: 15px;
   line-height: 1.35;
   overflow-wrap: anywhere;
   user-select: text;
 }
-.song-info dt button {
-  padding: 2px;
-  margin: -2px 0;
-  min-height: 0;
+/* Links line up under the header's close button. */
+.song-info .link {
+  grid-area: 1 / 2 / span 2;
+  margin: 0;
+}
+.song-info .link button {
+  /* Keep the full tap target without making the row taller. */
+  margin: -7px 0;
+  color: var(--muted);
+}
+@media (max-width: 930px) {
+  .song-info dl > div {
+    padding-right: 8px;
+  }
+}
+.song-info .link button:active {
   color: var(--accent);
 }
-.song-info dt button svg {
-  width: 16px;
-  height: 16px;
+.song-info .link svg {
+  width: 18px;
+  height: 18px;
 }
-.song-info hr {
-  border: none;
-  border-top: 2px solid var(--line);
-  margin: 4px 0 19px;
+.song-info .text-action {
+  margin: 0 10px;
+  padding: 10px 12px;
 }
 .song-info .file {
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
+  align-items: center;
+  padding: 14px 0 7px 22px;
+}
+.song-info .file dl {
+  flex: 1;
+  min-width: 0;
+}
+.song-info .file dl > div {
+  padding: 0 22px 0 15px;
 }
 .song-info .file .art {
   width: 88px;
@@ -741,59 +740,21 @@ em {
   color: var(--accent);
   filter: drop-shadow(0 0 2px #000c);
 }
-.song-info .file div {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  padding-top: 2px;
+/* Read/Calculate RG: the file name like a Song info field, then choices as rows under headings. */
+.read-gain p {
+  margin: 14px 22px 7px;
+  line-height: 1.35;
 }
-.dialog-buttons {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  display: flex;
-  justify-content: space-between;
-  padding: 6px 10px 10px;
-  background: inherit;
-}
-.dialog-buttons button {
-  padding: 10px 12px;
-  color: var(--accent);
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.song-info dd .text-action {
-  margin: 8px 0 0;
-  padding: 10px 12px;
-  min-height: 0;
-}
-/* Read/Calculate RG, laid out like Musicolet's: the file name as a link, the gains to find,
-   two boxed choices and a full-width button. */
-.read-gain {
-  padding: 8px 22px 10px;
-}
-.read-gain .gain-file {
-  display: block;
-  width: 100%;
-  margin: 10px 0 14px;
-  padding: 6px 0;
-  min-height: 0;
-  color: var(--accent);
-  font-size: 17px;
-  font-weight: 500;
-  text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  overflow-wrap: anywhere;
+.read-gain p small {
+  margin: 0 0 3px;
 }
 .read-gain label {
   display: flex;
   align-items: center;
-  gap: 18px;
-  min-height: 50px;
+  gap: 15px;
+  min-height: 47px;
   margin: 0;
+  padding: 4px 22px;
   color: var(--fg);
   font-size: 16px;
   text-transform: none;
@@ -803,46 +764,30 @@ em {
   color: var(--muted);
   cursor: default;
 }
-.read-gain label small {
-  margin-top: 2px;
-}
 .read-gain input {
   width: 20px;
   height: 20px;
-  margin: 0 2px;
+  margin: 0 1px;
   flex-shrink: 0;
 }
 .read-gain fieldset {
-  margin: 16px 0 0;
-  padding: 4px 16px 8px;
-  border: 2px solid var(--line);
-  border-radius: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
 }
-/* Floated, the legend sits inside the box instead of breaking its border. */
+/* The same as an h4 in a dialog. */
 .read-gain legend {
-  float: left;
-  width: 100%;
-  padding: 12px 0 6px;
-  color: var(--muted);
-  font-size: 17px;
-  font-weight: 600;
+  padding: 14px 22px 4px;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: bold;
 }
-.read-gain legend + label {
-  clear: both;
-}
-.read-gain .gain-start {
-  width: 100%;
-  margin-top: 24px;
-  min-height: 48px;
-  border-radius: 4px;
-  background: var(--accent);
-  color: var(--bg);
-  font-size: 15px;
+.read-gain .save {
+  margin: 14px 22px 8px auto;
   font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
-.read-gain .gain-start:disabled {
+.read-gain .save:disabled {
   opacity: 0.7;
   cursor: progress;
 }

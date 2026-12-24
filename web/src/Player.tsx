@@ -1289,6 +1289,11 @@ export default function Player({ phone = false }) {
       </span>
     </button>
   );
+  const editTags = () => {
+    setCover(undefined);
+    setPicker(false);
+    M("Edit tags");
+  };
   const device = btn(
     s.mac ? Monitor : Smartphone,
     "Playback device",
@@ -2092,9 +2097,7 @@ export default function Player({ phone = false }) {
               "dialog" +
               (modal === "Playlists" || modal === "Excluded folders"
                 ? " searchable"
-                : modal === "Song info"
-                  ? " info-dialog"
-                  : "")
+                : "")
             }
             // Keep the opening height while filtering, so the dialog does not jump around.
             ref={(el) => {
@@ -2127,9 +2130,10 @@ export default function Player({ phone = false }) {
                 {btn(ArrowLeft, "Back", () => M("Song info"))}
                 <b>{modal}</b>
               </header>
-            ) : modal === "Song info" ? null : (
+            ) : (
               <header>
                 <b>{modal === "Song" ? t?.title : modal}</b>
+                {modal === "Song info" && btn(Tag, "Edit tags", editTags)}
                 {btn(X, "Close", () => M(""))}
               </header>
             )}
@@ -2255,11 +2259,7 @@ export default function Player({ phone = false }) {
             {modal === "Song" && t && (
               <>
                 {line(Info, "Song info", () => M("Song info"))}
-                {line(Tag, "Edit tags", () => {
-                  setCover(undefined);
-                  setPicker(false);
-                  M("Edit tags");
-                })}
+                {line(Tag, "Edit tags", editTags)}
                 {line(AudioLines, "Audio cutter", async () => {
                   const state = await send("pause");
                   if (!state || state.playing) {
@@ -2546,12 +2546,6 @@ export default function Player({ phone = false }) {
                   else browse(selected, link);
                 }}
                 calculate={() => M("Read/Calculate RG")}
-                edit={() => {
-                  setCover(undefined);
-                  setPicker(false);
-                  M("Edit tags");
-                }}
-                close={() => M("")}
               />
             )}
             {modal === "Read/Calculate RG" && t && (
@@ -2559,7 +2553,6 @@ export default function Player({ phone = false }) {
                 t={t}
                 albumSongs={albumSongs(t).length}
                 busy={gaining}
-                open={() => M("Song info")}
                 start={(choice) => void calculateGain(selected, choice)}
               />
             )}

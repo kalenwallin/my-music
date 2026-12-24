@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Info, Maximize, Music2, SquareArrowOutUpRight } from "lucide-react";
+import { Maximize, Music2, SquareArrowOutUpRight } from "lucide-react";
 
 type Track = Record<string, string>;
 // What the phone reads from the file itself for Song info.
@@ -88,8 +88,6 @@ export function SongInfo({
   zoom,
   open,
   calculate,
-  edit,
-  close,
 }: {
   t: Track;
   plays: number;
@@ -99,8 +97,6 @@ export function SongInfo({
   zoom: () => void;
   open: (link: InfoLink) => void;
   calculate: () => void;
-  edit: () => void;
-  close: () => void;
 }) {
   // undefined while loading, null when the phone could not read the file.
   const [details, setDetails] = useState<Details | null>();
@@ -129,9 +125,10 @@ export function SongInfo({
     number(details?.disc) ?? (+t.track >= 1000 ? String(Math.floor(+t.track / 1000)) : undefined);
   const field = (label: string, value: ReactNode, link?: InfoLink) => (
     <div key={label}>
-      <dt>
-        {label}
-        {link && (
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+      {link && (
+        <dd className="link">
           <button
             type="button"
             aria-label={"Open " + label.toLowerCase()}
@@ -140,36 +137,31 @@ export function SongInfo({
           >
             <SquareArrowOutUpRight />
           </button>
-        )}
-      </dt>
-      <dd>{value}</dd>
+        </dd>
+      )}
     </div>
   );
   const tag = (label: string, key: string, link?: InfoLink) =>
     field(label, known(t[key]) ?? unknown, link);
   return (
-    <>
-      <header className="info-title">
-        <Info />
-        <b>Song info</b>
-      </header>
-      <dl className="song-info">
-        <div className="file">
-          <button
-            type="button"
-            className="art"
-            aria-label="View album art"
-            disabled={!art}
-            onClick={zoom}
-          >
-            <Music2 />
-            {art && <img src={cover} alt="" onError={() => setArt(false)} />}
-            {art && <Maximize className="zoom" />}
-          </button>
-          {field("File name", name)}
-        </div>
-        {field("Location", location(t.path), "folder")}
-        <hr />
+    <div className="song-info">
+      <div className="file">
+        <button
+          type="button"
+          className="art"
+          aria-label="View album art"
+          disabled={!art}
+          onClick={zoom}
+        >
+          <Music2 />
+          {art && <img src={cover} alt="" onError={() => setArt(false)} />}
+          {art && <Maximize className="zoom" />}
+        </button>
+        <dl>{field("File name", name)}</dl>
+      </div>
+      <dl>{field("Location", location(t.path), "folder")}</dl>
+      <h4>Tags</h4>
+      <dl>
         {tag("Title", "title")}
         {tag("Album", "album", "album")}
         {tag("Artist", "artist", "artist")}
@@ -181,7 +173,9 @@ export function SongInfo({
         {field("Disc number", disc ?? (details === undefined ? "…" : unknown))}
         {tag("Year", "year")}
         {field("Comment", read(details?.comment))}
-        <hr />
+      </dl>
+      <h4>Audio</h4>
+      <dl>
         {field("Duration", +t.duration ? duration(+t.duration) : unknown)}
         {field(
           "Bitrate",
@@ -198,41 +192,37 @@ export function SongInfo({
         )}
         {field("Channels", read(details?.channels))}
         {field("Size", details?.size ? (details.size / 1048576).toFixed(2) + " MB" : read())}
-        <hr />
+      </dl>
+      <h4>ReplayGain</h4>
+      <dl>
         {field(
-          "ReplayGain",
-          <>
-            {details === undefined ? (
-              "…"
-            ) : (
-              <>
-                Track gain ={" "}
-                {gains?.track !== undefined ? decibels(gains.track) : gain(details?.trackGain)}
-                <br />
-                Album gain ={" "}
-                {gains?.album !== undefined ? decibels(gains.album) : gain(details?.albumGain)}
-              </>
-            )}
-            <button type="button" className="text-action" onClick={calculate}>
-              Read/Calculate RG
-            </button>
-          </>,
+          "Track gain",
+          gains?.track !== undefined
+            ? decibels(gains.track)
+            : details === undefined
+              ? "…"
+              : gain(details?.trackGain),
         )}
-        <hr />
+        {field(
+          "Album gain",
+          gains?.album !== undefined
+            ? decibels(gains.album)
+            : details === undefined
+              ? "…"
+              : gain(details?.albumGain),
+        )}
+      </dl>
+      <button type="button" className="text-action" onClick={calculate}>
+        Read/Calculate RG
+      </button>
+      <h4>Library</h4>
+      <dl>
         {field("Date added to library", +t.date_added ? date(+t.date_added * 1000) : unknown)}
         {field("Date modified", +t.date_modified ? date(+t.date_modified * 1000) : unknown)}
         {field("Date last played", lastPlayed ? date(lastPlayed) : "Never")}
         {field("Played", plays === 1 ? "1 time" : plays + " times")}
       </dl>
-      <div className="dialog-buttons">
-        <button type="button" onClick={edit}>
-          Edit tags
-        </button>
-        <button type="button" onClick={close}>
-          Done
-        </button>
-      </div>
-    </>
+    </div>
   );
 }
 
@@ -248,19 +238,17 @@ function rememberedChoice(): GainChoice {
   }
 }
 
-// Read/Calculate RG, laid out like Musicolet's: the song's file name, which gains to find, and
+// Read/Calculate RG: the song's file name, which gains to find, and
 // what to do when MyMusic already knows a value or the file carries ReplayGain tags.
 export function ReadReplayGain({
   t,
   albumSongs,
   busy,
-  open,
   start,
 }: {
   t: Track;
   albumSongs: number;
   busy: boolean;
-  open: () => void;
   start: (choice: GainChoice) => void;
 }) {
   const [choice, setChoice] = useState(rememberedChoice);
@@ -275,9 +263,11 @@ export function ReadReplayGain({
   const album = t.album?.trim();
   return (
     <div className="read-gain">
-      <button type="button" className="gain-file" onClick={open}>
+      <p>
+        <small>File name</small>
         {t.path.split("/").pop() || t.title}
-      </button>
+      </p>
+      <h4>Calculate</h4>
       <label className="check">
         <input type="checkbox" checked disabled />
         Track gain
@@ -299,7 +289,7 @@ export function ReadReplayGain({
         </span>
       </label>
       <fieldset disabled={busy}>
-        <legend>If RG value is already known:</legend>
+        <legend>If RG value is already known</legend>
         <label>
           <input
             type="radio"
@@ -320,7 +310,7 @@ export function ReadReplayGain({
         </label>
       </fieldset>
       <fieldset disabled={busy}>
-        <legend>If embedded RG tags are available:</legend>
+        <legend>If embedded RG tags are available</legend>
         <label>
           <input
             type="radio"
@@ -342,7 +332,7 @@ export function ReadReplayGain({
       </fieldset>
       <button
         type="button"
-        className="gain-start"
+        className="save"
         disabled={busy}
         onClick={() => start({ ...choice, album: choice.album && !!albumSongs })}
       >

@@ -277,7 +277,7 @@ object Replacement {
             if (changes.isEmpty() && mark.isEmpty()) return null
             val uri = songUri(service,id)
             val changed = "Song changed while saving. Try again."
-            val edited = File.createTempFile("tags-",".${source.extension}",service.cacheDir)
+            val edited = File.createTempFile("tags-",".${tagExtension(source)}",service.cacheDir)
             try {
                 source.copyTo(edited,true)
                 val expected = edited.hash()
@@ -449,4 +449,18 @@ object Replacement {
             service.card.update()
         }
     }
+}
+
+/**
+ * The extension TagLib needs for a file. TagLib goes by the name, so MPEG-4 audio named .mp3 would
+ * get an ID3 tag in front of its header and become unreadable.
+ */
+internal fun tagExtension(file: File): String {
+    val head = ByteArray(8)
+    val mp4 = java.io.RandomAccessFile(file, "r").use {
+        if (it.length() < head.size) return@use false
+        it.readFully(head)
+        String(head, 4, 4, Charsets.ISO_8859_1) == "ftyp"
+    }
+    return if (mp4 && file.extension.lowercase() !in setOf("m4a", "m4b", "m4p", "mp4", "3g2")) "m4a" else file.extension
 }

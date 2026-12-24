@@ -2227,6 +2227,15 @@ export default function Player({ phone = false }) {
               )}
             {modal === "List options" && (
               <>
+                {tab === 0 &&
+                  viewed?.ids.length > 0 &&
+                  !(shown === s.active && s.playing) &&
+                  line(Play, "Resume queue", () => {
+                    M("");
+                    // Without ids, the phone continues from the queue's saved song and position.
+                    if (shown === s.active) send("play", { ensurePlaying: true });
+                    else send("queue", { name: shown });
+                  })}
                 {line(ListPlus, "Save as playlist", () => {
                   M("");
                   void saveList();

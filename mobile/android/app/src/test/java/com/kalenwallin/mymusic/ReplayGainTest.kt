@@ -12,7 +12,10 @@ class ReplayGainTest {
         assertEquals(0.5, parseGain("+.5 dB"))
         for (tag in listOf("NaN", "bad", "1.2.3", "5 Hz"))
             assertNull(parseGain(tag))
-        assertEquals(0.5012f, volume(-6.0), 0.0001f)
+        // Playback adds 4 dB to reach −14 LUFS, and never goes above full scale.
+        assertEquals(0.5012f, volume(-10.0), 0.0001f)
+        assertEquals(1f, volume(-4.0), 0f)
+        assertEquals(1f, volume(-2.0), 0f)
         assertEquals(1f, volume(6.0), 0f)
     }
 

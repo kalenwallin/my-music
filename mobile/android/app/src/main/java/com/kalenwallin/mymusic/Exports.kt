@@ -11,8 +11,11 @@ private val gainTag = Regex("""([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(?:dB)?""", Rege
 internal fun parseGain(value: String) = gainTag.matchEntire(value.trim())?.groupValues?.get(1)
     ?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
-// ReplayGain only attenuates: the player can't raise its volume above full scale.
-fun volume(db:Double)=Math.pow(10.0,db/20).toFloat().coerceIn(.01f,1f)
+// Gains are measured against ReplayGain's −18 LUFS. Playback aims for −14 LUFS instead, about as loud
+// as Spotify and YouTube Music.
+private const val PREAMP=4.0
+// This only attenuates: the player can't raise its volume above full scale, so it never clips.
+fun volume(db:Double)=Math.pow(10.0,(db+PREAMP)/20).toFloat().coerceIn(.01f,1f)
 fun File.gain():Float = runCatching{
     val db=TagLib.getMetadataPropertyValues(descriptor(),"REPLAYGAIN_TRACK_GAIN")?.firstNotNullOfOrNull(::parseGain)?:return 1f
     volume(db)

@@ -124,6 +124,8 @@ object Replacement {
     private fun commit(service: Music, uri: Uri, source: File, edited: File, digest: String, expected: String, changed: String) {
         val backup = File.createTempFile("original-",".${source.extension}",service.filesDir)
         var keep = false
+        // Gapless playback must not have the file open while it changes.
+        service.onMain { service.hold(uri.lastPathSegment.orEmpty()) }
         try {
             val resolver = service.contentResolver
             requireNotNull(resolver.openInputStream(uri)).use { original ->
@@ -145,7 +147,10 @@ object Replacement {
                 keep = false
                 error("Write failed. Original restored.")
             }
-        } finally { if (!keep) backup.delete() }
+        } finally {
+            service.main.post { service.hold("") }
+            if (!keep) backup.delete()
+        }
     }
 
     /**

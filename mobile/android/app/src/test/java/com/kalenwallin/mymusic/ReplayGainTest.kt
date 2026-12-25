@@ -16,6 +16,9 @@ class ReplayGainTest {
         assertEquals(0.5012f, volume(-10.0), 0.0001f)
         assertEquals(1f, volume(-4.0), 0f)
         assertEquals(1f, volume(-2.0), 0f)
+        // A chosen level replaces −14 LUFS.
+        assertEquals(0.5012f, volume(-6.0, -18.0), 0.0001f)
+        assertEquals(0.5012f, volume(-13.0, -11.0), 0.0001f)
         assertEquals(1f, volume(6.0), 0f)
     }
 

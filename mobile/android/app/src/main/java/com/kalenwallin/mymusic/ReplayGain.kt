@@ -240,11 +240,8 @@ object ReplayGain {
 
     private fun Music.store(changes: List<Triple<String, String, Double?>>) {
         put(db, changes)
-        // The phone's player picks up a new track gain right away. A crossfade reads it on its next step.
-        if (changes.any { it.first == id } && settings.optBoolean("normalize") && !mac) {
-            gain = trackVolume(id)
-            if (tail == null) runCatching { mp?.setVolume(gain, gain) }
-        }
+        // The phone's player picks up a new track gain right away.
+        if (changes.any { it.first == id }) refreshGain()
         version++
         save()
     }

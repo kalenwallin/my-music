@@ -871,6 +871,16 @@ label:has(> input:focus-visible) {
   cursor: default;
   background: none;
 }
+.gain-reset {
+  margin: 0 12px 8px;
+  color: var(--accent);
+}
+.gain-reset:disabled {
+  color: var(--muted);
+  opacity: 0.5;
+  cursor: default;
+  background: none;
+}
 /* Album art in the tag editor, with round edit and remove buttons over its centre. */
 .cover-edit {
   position: relative;

@@ -294,8 +294,9 @@ class Music:Service(){
    session.setPlaybackState(PlaybackState.Builder().setActions(823L or 512L).setState(if(playing)3 else 2,pos.toLong(),1f).build())
  }
  // The track gain from Read/Calculate RG, else the song file's tag.
- fun trackVolume(song:String)=db.optJSONObject("gains")?.optJSONObject(song)?.takeIf{it.has("track")}?.let{volume(it.optDouble("track"))}
-   ?:files[song]?.gain()?:1f
+ fun trackVolume(song:String)=db.optJSONObject("gains")?.optJSONObject(song)?.takeIf{it.has("track")}?.let{volume(it.optDouble("track"),gainTarget)}
+   ?:files[song]?.gain(gainTarget)?:1f
+ private val gainTarget get()=settings.optDouble("gainTarget",GAIN_TARGET)
  var tail:MediaPlayer?=null
  var gain=1f
  var previousGain=1f
@@ -310,12 +311,15 @@ class Music:Service(){
        val remaining=p.duration-p.currentPosition
        val fade=settings.optInt("fade")*1000
        if(now-checkpoint>30000){capture();save();checkpoint=now}
+       val fades=fade>0 && p.duration>2*fade
+       // Checked again every time, so changes to the queue, repeat or favorites replace the prepared song.
+       prepareNext(if(tail==null && !fades && remaining<=15000 && settings.optBoolean("gapless",true))following() else -1)
        if(tail!=null){
          val ratio=((now-blendStart).toFloat()/maxOf(fade,1)).coerceIn(0f,1f)
          p.setVolume(gain*ratio,gain*ratio)
          tail?.setVolume(previousGain*(1-ratio),previousGain*(1-ratio))
          if(ratio>=1f){tail?.release();tail=null}
-       }else if(fade>0 && remaining in 200..fade && p.duration>2*fade && (playbackOrder().at(1)>=0||settings.optString("repeat") in listOf("All","One"))){
+       }else if(fades && remaining in 200..fade && (playbackOrder().at(1)>=0||settings.optString("repeat") in listOf("All","One"))){
          p.setOnCompletionListener(null)
          previousGain=gain;tail=p;mp=null;prepared=false;blending=true
          step(1,true)
@@ -325,9 +329,63 @@ class Music:Service(){
      main.postDelayed(this,if(tail!=null)40 else 240)
    }
  }
- fun release(){if(!blending){tail?.release();tail=null};mp?.release();mp=null;prepared=false}
+ // Gapless playback: the next song, prepared near the end of the current one. Android starts it the
+ // moment the current one ends, then step() takes it over.
+ private class Upcoming(val song:String,val player:MediaPlayer){var ready=false}
+ private var upcoming:Upcoming?=null
+ // A song whose file is being overwritten. Don't open it early.
+ private var held=""
+ fun hold(song:String){held=song;if(song.isNotEmpty()&&upcoming?.song==song)dropNext()}
+ // The queue position that plays when the current song ends, or -1 when playback stops there.
+ private fun following():Int{
+   val repeat=settings.optString("repeat")
+   return playbackOrder().at(if(repeat=="One")0 else 1,wrap=repeat=="All")
+ }
+ private fun dropNext(){
+   val next=upcoming?:return
+   upcoming=null
+   runCatching{mp?.setNextMediaPlayer(null)}
+   next.player.release()
+ }
+ private fun prepareNext(at:Int){
+   val song=if(at<0)"" else ids.optString(at).takeIf{it!=held}.orEmpty()
+   if(song==upcoming?.song.orEmpty())return
+   dropNext()
+   if(song.isEmpty())return
+   // If it can't be prepared it stays here unready, and the song loads normally when its turn comes.
+   val next=Upcoming(song,newPlayer())
+   upcoming=next
+   runCatching{
+     val volume=songGain(song)
+     next.player.setVolume(volume,volume)
+     next.player.setDataSource(this,ContentUris.withAppendedId(library,song.toLong()))
+     next.player.setOnPreparedListener{
+       if(next===upcoming)next.ready=runCatching{mp!!.setNextMediaPlayer(it)}.isSuccess
+     }
+     next.player.prepareAsync()
+   }
+ }
+ private fun songGain(song:String)=if(settings.optBoolean("normalize"))trackVolume(song) else 1f
+ // Apply a new track gain or target level without interrupting playback. A crossfade reads it on its next step.
+ fun refreshGain(){
+   if(mac||mp==null||!settings.optBoolean("normalize"))return
+   gain=songGain(id)
+   if(tail==null)runCatching{mp?.setVolume(gain,gain)}
+   upcoming?.let{val volume=songGain(it.song);runCatching{it.player.setVolume(volume,volume)}}
+ }
+ private fun newPlayer()=MediaPlayer().also{player->
+   player.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK)
+   player.setOnCompletionListener{if(it===mp)step(1,true)}
+   player.setOnErrorListener{p,_,_->
+     if(p===mp){playing=false;error="Cannot decode this track";release();report()}
+     else upcoming?.takeIf{it.player===p}?.let{it.ready=false;runCatching{mp?.setNextMediaPlayer(null)}}
+     true
+   }
+ }
+ fun release(){dropNext();if(!blending){tail?.release();tail=null};mp?.release();mp=null;prepared=false}
  val preview=CutterPreview(this)
- fun load(){
+ // [next] is the prepared player of the song to load, which Android has already started.
+ fun load(next:MediaPlayer?=null){
    preview.stop()
    reconcile(queue)
    if(id.isEmpty())playing=false
@@ -335,14 +393,20 @@ class Music:Service(){
    report()
    if(mac||id.isEmpty())interrupted=false
    if(mac||!playing||id.isEmpty()){if(!interrupted)audio.abandonAudioFocus(focus);return}
-   if(audio.requestAudioFocus(focus,3,1)!=1){playing=false;interrupted=false;error="Audio focus unavailable";report();return}
+   if(audio.requestAudioFocus(focus,3,1)!=1){next?.release();playing=false;interrupted=false;error="Audio focus unavailable";report();return}
    interrupted=false
    try{
-     val player=MediaPlayer()
+     val player=next?:newPlayer()
      mp=player
-     player.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK)
-     gain=if(settings.optBoolean("normalize"))trackVolume(id) else 1f
+     gain=songGain(id)
      player.setVolume(gain,gain)
+     if(next!=null){
+       prepared=true
+       next.start()
+       // Setting the usual speed again could interrupt the sound.
+       if(settings.optDouble("speed",1.0)!=1.0||settings.optDouble("pitch",1.0)!=1.0)applySpeed(next)
+       return
+     }
      player.setDataSource(this,ContentUris.withAppendedId(library,id.toLong()))
      player.setOnPreparedListener{
        if(it===mp){
@@ -351,15 +415,14 @@ class Music:Service(){
          if(playing){
            if(tail!=null){it.setVolume(0f,0f);blendStart=SystemClock.elapsedRealtime()}
            it.start()
-           runCatching{it.playbackParams=it.playbackParams.setSpeed(settings.optDouble("speed",1.0).toFloat()).setPitch(settings.optDouble("pitch",1.0).toFloat())}
+           applySpeed(it)
          }
        }
      }
-     player.setOnCompletionListener{if(it===mp)step(1,true)}
-     player.setOnErrorListener{p,_,_->if(p===mp){playing=false;error="Cannot decode this track";release();report()};true}
      player.prepareAsync()
    }catch(e:Exception){release();playing=false;error="File unavailable";report()}
  }
+ private fun applySpeed(p:MediaPlayer)=runCatching{p.playbackParams=p.playbackParams.setSpeed(settings.optDouble("speed",1.0).toFloat()).setPitch(settings.optDouble("pitch",1.0).toFloat())}
  fun toggle(on:Boolean){
    capture();playing=on&&id.isNotEmpty();interrupted=false
    load();save()
@@ -382,7 +445,10 @@ class Music:Service(){
    val next=order.at(offset,wrap=true)
    playing=next>=0 && !(end&&order.at(offset)<0&&repeat!="All")
    queue!!.put("index",next).put("pos",0)
-   pos=0;load();save()
+   pos=0
+   val started=upcoming?.takeIf{end&&playing&&!mac&&it.ready&&it.song==id}
+   if(started!=null)upcoming=null
+   load(started?.player);save()
  }
  fun command(c:JSONObject):String{
    val op=c.optString("op")
@@ -492,10 +558,11 @@ class Music:Service(){
            val audioChanged=settings.optDouble("speed",1.0)!=updated.optDouble("speed",1.0) ||
              settings.optDouble("pitch",1.0)!=updated.optDouble("pitch",1.0) ||
              settings.optBoolean("normalize")!=updated.optBoolean("normalize")
+           val target=gainTarget
            db.put("settings",updated)
            readExcluded()
            gainFill.update()
-           if(playing && audioChanged)load()
+           if(playing && audioChanged)load() else if(gainTarget!=target)refreshGain()
          }
          "delete"->{
            val names=c.optJSONArray("names")?.let{a->(0 until a.length()).map{a.getString(it)}}?:listOf(n)

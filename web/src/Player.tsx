@@ -3,6 +3,7 @@ import {categories,categoryTab,credits,type Category,albumName,groupSongs} from 
 import { playPeriods, periodCounts } from "./playPeriods";
 import { MostPlayedImage, artistRanks, makeReport } from "./MostPlayedImage";
 import { NowPlayingPane } from "./NowPlayingPane";
+import { GainTarget, defaultTarget, lufs } from "./GainTarget";
 import { ReadReplayGain, SongInfo, decibels, type GainChoice } from "./SongInfo";
 import { nameSplitter } from "./separators";
 import { albumAccent, type AlbumAccent } from "./albumAccent";
@@ -1687,6 +1688,19 @@ export default function Player({ phone = false }) {
                   () => cfg("normalize", !prefs.normalize),
                   prefs.normalize ? "Reduce volume using track gain" : "Off",
                 )}
+                {prefs.normalize &&
+                  line(
+                    AudioLines,
+                    "ReplayGain level",
+                    () => M("ReplayGain level"),
+                    lufs(prefs.gainTarget ?? defaultTarget),
+                  )}
+                {line(
+                  ListMusic,
+                  "Gapless playback on phone",
+                  () => cfg("gapless", prefs.gapless === false),
+                  prefs.gapless === false ? "Off" : "No pause between songs",
+                )}
                 {line(
                   Radio,
                   "Crossfade on phone",
@@ -2186,6 +2200,12 @@ export default function Player({ phone = false }) {
                   </button>
                 </div>
               </>
+            )}
+            {modal === "ReplayGain level" && (
+              <GainTarget
+                value={prefs.gainTarget ?? defaultTarget}
+                save={(level) => cfg("gainTarget", level)}
+              />
             )}
             {modal === "Crossfade" &&
               [0, 1, 2, 3, 5, 8, 10].map((n) =>

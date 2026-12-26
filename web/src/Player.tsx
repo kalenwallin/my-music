@@ -2260,6 +2260,12 @@ export default function Player({ phone = false }) {
                   M("");
                   void saveList();
                 })}
+                {tab === 0 &&
+                  viewed &&
+                  line(Pencil, "Rename queue", () => {
+                    M("");
+                    void renameQueue(shown);
+                  })}
                 {tab === 6 &&
                   page !== "Favorites" &&
                   line(Tag, "Rename playlist", async () => {

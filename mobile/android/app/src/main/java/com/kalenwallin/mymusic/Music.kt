@@ -3,6 +3,7 @@ package com.kalenwallin.mymusic
 import android.app.*
 import android.content.*
 import android.media.*
+import android.media.audiofx.LoudnessEnhancer
 import android.media.session.*
 import android.os.*
 import android.provider.MediaStore
@@ -373,7 +374,24 @@ class Music:Service(){
    if(tail==null)runCatching{mp?.setVolume(gain,gain)}
    upcoming?.let{val volume=songGain(it.song);runCatching{it.player.setVolume(volume,volume)}}
  }
+ // Volume → Boost. Every player shares one audio session, so one effect covers gapless playback and
+ // crossfades too. It amplifies after the player's own volume, which can't exceed full scale, and limits peaks.
+ private val audioSession by lazy{audio.generateAudioSessionId()}
+ private var booster:LoudnessEnhancer?=null
+ private fun applyBoost(){
+   val level=boost(settings.optDouble("boost",0.0))
+   if(level==0){booster?.release();booster=null;return}
+   runCatching{
+     val effect=booster?:LoudnessEnhancer(audioSession).also{booster=it}
+     effect.setTargetGain(level)
+     effect.enabled=true
+   }.onFailure{
+     android.util.Log.w("MyMusic","Volume boost unavailable",it)
+     booster?.release();booster=null
+   }
+ }
  private fun newPlayer()=MediaPlayer().also{player->
+   player.audioSessionId=audioSession
    player.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK)
    player.setOnCompletionListener{if(it===mp)step(1,true)}
    player.setOnErrorListener{p,_,_->
@@ -395,6 +413,7 @@ class Music:Service(){
    if(mac||!playing||id.isEmpty()){if(!interrupted)audio.abandonAudioFocus(focus);return}
    if(audio.requestAudioFocus(focus,3,1)!=1){next?.release();playing=false;interrupted=false;error="Audio focus unavailable";report();return}
    interrupted=false
+   applyBoost()
    try{
      val player=next?:newPlayer()
      mp=player
@@ -562,6 +581,7 @@ class Music:Service(){
            db.put("settings",updated)
            readExcluded()
            gainFill.update()
+           applyBoost()
            if(playing && audioChanged)load() else if(gainTarget!=target)refreshGain()
          }
          "delete"->{
@@ -712,7 +732,7 @@ class Music:Service(){
    scanner.shutdownNow()
    if(::db.isInitialized)gainFill.close()
    Replacement.cancel()
-   preview.stop();card.close();main.removeCallbacks(monitor);server.stop();unregisterReceiver(noisy);session.release();release();audio.abandonAudioFocus(focus);super.onDestroy()}
+   preview.stop();card.close();main.removeCallbacks(monitor);server.stop();unregisterReceiver(noisy);session.release();release();booster?.release();booster=null;audio.abandonAudioFocus(focus);super.onDestroy()}
  @Synchronized fun initLibrary(){
    if(!libraryReady){
      // The first scan already leaves out the excluded folders.

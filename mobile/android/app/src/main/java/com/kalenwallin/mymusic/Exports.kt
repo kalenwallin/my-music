@@ -16,6 +16,9 @@ internal fun parseGain(value: String) = gainTag.matchEntire(value.trim())?.group
 const val GAIN_TARGET=-14.0
 // This only attenuates: the player can't raise its volume above full scale, so it never clips.
 fun volume(db:Double,target:Double=GAIN_TARGET)=Math.pow(10.0,(db+target+18)/20).toFloat().coerceIn(.01f,1f)
+// The volume boost in millibels, from the setting in dB.
+const val MAX_BOOST=12.0
+fun boost(db:Double)=if(db.isFinite())(db.coerceIn(0.0,MAX_BOOST)*100).toInt() else 0
 fun File.gain(target:Double):Float = runCatching{
     val db=TagLib.getMetadataPropertyValues(descriptor(),"REPLAYGAIN_TRACK_GAIN")?.firstNotNullOfOrNull(::parseGain)?:return 1f
     volume(db,target)

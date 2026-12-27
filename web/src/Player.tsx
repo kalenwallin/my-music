@@ -5,6 +5,7 @@ import { playPeriods, periodCounts } from "./playPeriods";
 import { MostPlayedImage, artistRanks, makeReport } from "./MostPlayedImage";
 import { NowPlayingPane } from "./NowPlayingPane";
 import { GainTarget, defaultTarget, lufs } from "./GainTarget";
+import { VolumeBoost } from "./VolumeBoost";
 import { ReadReplayGain, SongInfo, decibels, type GainChoice } from "./SongInfo";
 import { nameSplitter } from "./separators";
 import { albumAccent, type AlbumAccent } from "./albumAccent";
@@ -2208,6 +2209,7 @@ export default function Player({ phone = false }) {
                     <Plus />
                   </button>
                 </div>
+                <VolumeBoost value={prefs.boost ?? 0} save={(level) => cfg("boost", level)} />
               </>
             )}
             {modal === "ReplayGain level" && (

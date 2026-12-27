@@ -22,6 +22,14 @@ class ReplayGainTest {
         assertEquals(1f, volume(6.0), 0f)
     }
 
+    @Test fun boostStaysInRange() {
+        assertEquals(0, boost(0.0))
+        assertEquals(600, boost(6.0))
+        assertEquals(1200, boost(40.0))
+        assertEquals(0, boost(-3.0))
+        assertEquals(0, boost(Double.NaN))
+    }
+
     @Test fun stereoToneMatchesEbuMeter() {
         // A 1 kHz sine at -20 dBFS peak in each channel measures -20 LUFS.
         for (rate in listOf(44100, 48000)) {

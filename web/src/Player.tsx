@@ -1,3 +1,4 @@
+import { TagField } from "./TagField";
 import { LibraryBrowser,type BrowserSession } from "./LibraryBrowser";
 import {categories,categoryTab,credits,type Category,albumName,groupSongs} from "./albumLibrary";
 import { playPeriods, periodCounts } from "./playPeriods";
@@ -67,7 +68,7 @@ import {
 } from "lucide-react";
 type Track = Record<string, string>;
 type Dict = Record<string, string[]>;
-const fields = ["title", "artist", "album", "album_artist", "composer", "genre", "year", "track"];
+const fields = ["title", "album", "artist", "album_artist", "composer", "genre", "year", "track"];
 const tabs = [
   "Queues",
   "Now playing",
@@ -857,8 +858,8 @@ export default function Player({ phone = false }) {
     tab === 0 ? viewed : tab === 6 && page && page !== "Favorites" ? queues[page] : undefined;
   const favoritesOnly = filterQueue ? !!filterQueue.favoritesOnly : tab === 6 && playlistFilter;
   const favorites = useMemo(() => new Set(fav), [fav]);
-  const unfiltered = useMemo(() => {
-    const search = query.toLowerCase().trim();
+  // The whole list in its shown order, before any search.
+  const unsearched = useMemo(() => {
     let a: Track[] = [];
     if (tab === 0) a = (viewed?.ids || []).map((i: string) => map.get(i)).filter(Boolean);
     else if (group && page) a = groups.get(page)?.map((i) => map.get(i)!) || [];
@@ -872,8 +873,6 @@ export default function Player({ phone = false }) {
         a = a.filter((t) => plays[t.id]).sort((a, b) => plays[b.id] - plays[a.id]);
       if (page === smart[5]) a = a.filter((t) => !db.counts[t.id]);
     }
-    if (search)
-      a = a.filter((t) => [...fields, "path"].some((k) => t[k]?.toLowerCase().includes(search)));
     if (order)
       a.sort((a, b) =>
         order === "Plays"
@@ -881,7 +880,15 @@ export default function Player({ phone = false }) {
           : sort(a[order] || "", b[order] || ""),
       );
     return a;
-  }, [all, tab, page, order, groups, query, viewed, plays]);
+  }, [all, tab, page, order, groups, viewed, plays]);
+  const unfiltered = useMemo(() => {
+    const search = query.toLowerCase().trim();
+    return search
+      ? unsearched.filter((t) =>
+          [...fields, "path"].some((k) => t[k]?.toLowerCase().includes(search)),
+        )
+      : unsearched;
+  }, [unsearched, query]);
   const rows = useMemo(
     () => (favoritesOnly ? unfiltered.filter((track) => favorites.has(track.id)) : unfiltered),
     [unfiltered, favoritesOnly, favorites],
@@ -956,7 +963,9 @@ export default function Player({ phone = false }) {
   function play(id: string, shuffle = false) {
     M("");
     if (!ids.length) return;
-    const full = tab === 0 && (!order || favoritesOnly) ? viewed.ids : unfiltered.map((t) => t.id);
+    // A song picked from a search in a playlist or queue still plays within the whole list.
+    const listed = !shuffle && (tab === 0 || tab === 6) ? unsearched : unfiltered;
+    const full = tab === 0 && (!order || favoritesOnly) ? viewed.ids : listed.map((t) => t.id);
     const data = unique(full);
     const visible = unique(ids);
     const tracks = shuffle ? replaceSlots(data, visible, random(visible)) : data;
@@ -2641,10 +2650,7 @@ export default function Player({ phone = false }) {
                   </button>
                 )}
                 {fields.map((k) => (
-                  <label key={k}>
-                    {k}
-                    <input name={k} defaultValue={t[k]} />
-                  </label>
+                  <TagField key={k} name={k} songs={all} value={t[k]} />
                 ))}
               </form>
             )}

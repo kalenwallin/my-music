@@ -9,6 +9,7 @@ import {
   type RefObject,
   type ComponentType,
 } from "react";
+import { TagField } from "./TagField";
 import {
   ArrowLeft,
   Check,
@@ -1058,10 +1059,13 @@ export function LibraryBrowser({
               >
                 <p>Only filled fields will change for these {ids.length} songs.</p>
                 {["album", "album_artist", "artist", "composer", "genre", "year"].map((k) => (
-                  <label key={k}>
-                    {k.replace("_", " ")}
-                    <input name={k} placeholder="Keep existing" />
-                  </label>
+                  <TagField
+                    key={k}
+                    name={k}
+                    label={k.replace("_", " ")}
+                    songs={all}
+                    placeholder="Keep existing"
+                  />
                 ))}
                 <button>Save tags</button>
               </form>

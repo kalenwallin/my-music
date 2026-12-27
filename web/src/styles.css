@@ -855,6 +855,42 @@ label input:focus-visible {
 label:has(> input:focus-visible) {
   color: var(--accent);
 }
+/* Tag editor suggestions: a list over the neighboring fields, on whichever side has room. */
+.tag-field {
+  position: relative;
+}
+.suggestions {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  left: 22px;
+  right: 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0009;
+}
+.suggestions.above {
+  top: auto;
+  bottom: 100%;
+}
+.suggestions.suggestions button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 14px;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 15px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.suggestions.suggestions button[aria-selected="true"] {
+  background: var(--line);
+}
 /* Volume: a slider between − and + buttons, one step of the phone's volume each. */
 .volume {
   display: flex;

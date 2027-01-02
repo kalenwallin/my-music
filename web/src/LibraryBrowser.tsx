@@ -17,6 +17,7 @@ import {
   CircleDot,
   Ellipsis,
   EyeOff,
+  Funnel,
   ListFilter,
   Search,
   Settings,
@@ -584,9 +585,31 @@ export function LibraryBrowser({
   const grouping = categories[key].toLowerCase();
   const fields = album ? albumFields : basicFields;
   const { name: _, ...infoFields } = { ...fields, year: "Year" };
+  const groupSelect = (
+    <select
+      aria-label={album ? "Filter songs by" : "Group songs by"}
+      value={key}
+      onChange={(e) => change({ credit: e.target.value })}
+    >
+      {Object.entries(genre ? { album: "Albums", ...credits } : credits).map(([k, v]) => (
+        <option key={k} value={k}>
+          {v}
+        </option>
+      ))}
+    </select>
+  );
   const tools = (
     <>
       {" "}
+      {album && settings.split && (
+        <button
+          aria-label="Filter songs"
+          aria-pressed={included.length > 0}
+          onClick={() => show("Filter songs")}
+        >
+          <Funnel />
+        </button>
+      )}
       <button
         aria-label="Shuffle and play"
         disabled={!rows.length}
@@ -669,24 +692,12 @@ export function LibraryBrowser({
                 more(limit + 100);
             }}
           >
-            {settings.split && names.length > 0 && (
+            {!album && settings.split && names.length > 0 && (
               <>
                 {artist ? (
                   <b className="group-heading">Albums</b>
                 ) : (
-                  <select
-                    aria-label="Group songs by"
-                    value={key}
-                    onChange={(e) => change({ credit: e.target.value })}
-                  >
-                    {Object.entries(genre ? { album: "Albums", ...credits } : credits).map(
-                      ([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ),
-                    )}
-                  </select>
+                  groupSelect
                 )}
                 <GroupStrip
                   key={page + key}
@@ -704,6 +715,11 @@ export function LibraryBrowser({
                   {included.length || names.length}/{names.length} {grouping}
                 </small>
               </>
+            )}
+            {album && included.length > 0 && (
+              <small>
+                {included.length}/{names.length} {grouping}
+              </small>
             )}
             <small>{count(rows)}</small>
             <header ref={toolbar}>
@@ -828,7 +844,7 @@ export function LibraryBrowser({
                           ? "Split songs of each artist, album-artist or composer into albums"
                           : genre
                             ? "Split songs of each genre into albums, artists, album-artists or composers"
-                            : "Split songs of each album into artists, album-artists or composers"
+                            : "Filter songs of each album by artist, album-artist or composer"
                         : "Quick search box"}
                       <input
                         type="checkbox"
@@ -914,6 +930,28 @@ export function LibraryBrowser({
                 change({ [sorting]: sorting === "albumOrder" ? "name" : "title" });
                 close();
               })}
+            {dialog === "Filter songs" && (
+              <>
+                {groupSelect}
+                <p className="note">Tap to hide or show. Hold to show only one.</p>
+                {(names.length > 1 ? ["", ...names] : names).map((n) => {
+                  const on = n ? !included.length || included.includes(n) : !included.length;
+                  return (
+                    <button
+                      key={n}
+                      className="row"
+                      role="checkbox"
+                      aria-checked={on}
+                      {...hold(() => choose(n && names.length > 1 ? [n] : []))}
+                      onClick={() => choose(toggleGroup(names, included, n))}
+                    >
+                      {on ? <SquareCheck /> : <Square />}
+                      <span>{n || "All " + grouping}</span>
+                    </button>
+                  );
+                })}
+              </>
+            )}
             {dialog === "Start selection" && (
               <>
                 {action(SquareDashed, "Select all", () => {

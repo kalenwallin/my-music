@@ -1537,6 +1537,7 @@ main:not(.phone) .actions:last-child button {
 .album-bar input{flex:1;font-size:15px;outline:none}
 .album-bar input::placeholder{color:var(--muted)}
 .album-bar button,.album-detail header button{color:var(--muted);width:46px}
+.album-bar button[aria-pressed=true],.album-detail header button[aria-pressed=true]{color:var(--accent)}
 .album-window{position:relative;min-height:0;flex:1}
 .album-scroll{padding:0;position:absolute;inset:0;scrollbar-width:none}
 .album-rail{position:absolute;inset:0 0 0 auto;width:20px;touch-action:none}
@@ -1552,7 +1553,7 @@ main:not(.phone) .actions:last-child button {
 .album-grid .row{width:auto;flex-direction:column;align-items:stretch;gap:5px;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:5px;padding:0;font-size:13px}
 .album-grid .art{width:100%;border-radius:0}
 .album-grid .row span:not(.art){padding:0 6px}
-.album-detail select{font-size:13px;font-weight:bold;padding:10px 12px}
+.album-detail select,.album-dialog select{font-size:13px;font-weight:bold;padding:10px 12px}
 .album-credits{display:flex;overflow:auto;gap:8px;padding:4px 14px;scrollbar-width:none}
 .album-credits button{position:relative;border:1px solid #8887;border-radius:8px;font-size:12px;width:82px;height:90px;overflow-wrap:anywhere;color:var(--muted);overflow:hidden}
 .album-credits button::after{content:"";position:absolute;inset:auto 18% 3px;height:2px;background:var(--line)}
@@ -1570,6 +1571,7 @@ main:not(.phone) .actions:last-child button {
 .album-dialog{user-select:none;-webkit-user-select:none}
 .album-dialog label{margin:0;text-transform:none;font-size:15px;display:flex;align-items:center;justify-content:space-between;padding:16px 22px;gap:15px}
 .album-dialog input[type=checkbox]{width:21px;flex:none;height:21px}
+.album-dialog select{margin:0 10px}
 .album-dialog fieldset{border:none;margin:0;padding:0}
 .album-dialog :disabled{opacity:.5}
 .album-dialog .lucide-circle-dot{color:var(--accent)}

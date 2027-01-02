@@ -289,9 +289,11 @@ const GroupStrip = memo(function GroupStrip({
 }) {
   const hold = useHold();
   const [limit, more] = useState(() => Math.ceil(left / 90) + 60);
+  // Restore the saved position on mount only. `left` changes as the strip scrolls and the player
+  // re-renders, and applying it again would pull the strip back to an older position.
   useLayoutEffect(() => {
     if (strip.current) strip.current.scrollLeft = left;
-  }, [left]);
+  }, []);
   return (
     <div
       className="album-credits"

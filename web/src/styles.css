@@ -1563,6 +1563,7 @@ main:not(.phone) .actions:last-child button {
 .album-detail header{border-top:1px solid var(--line);border-bottom:none}
 .album-detail .track{padding:0 10px 0 3px}
 .album-detail .track .row{gap:10px}
+.album-detail .track aside small{margin-top:0}
 .album-detail .track[data-selected=true]{background:color-mix(in srgb,var(--accent) 22%,transparent)}
 .album-selection{text-align:center;border:1px solid var(--line);margin:4px 12px;font-size:13px;padding-top:6px;border-radius:8px;background:var(--panel)}
 .album-selection div{display:flex;justify-content:space-around}

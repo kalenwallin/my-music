@@ -734,7 +734,10 @@ export function LibraryBrowser({
                     {!artist && <small>{t.artist}</small>}
                     {!album && <small>{t.album || "Unknown"}</small>}
                   </span>
-                  <small>{duration([t])}</small>
+                  <aside>
+                    {!!db.counts[t.id] && <em>{db.counts[t.id]}</em>}
+                    <small>{duration([t])}</small>
+                  </aside>
                 </button>
                 <button aria-label={"Options for " + t.title} onClick={() => menu(t.id)}>
                   <Ellipsis />
